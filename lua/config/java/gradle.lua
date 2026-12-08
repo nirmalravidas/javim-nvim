@@ -1,4 +1,5 @@
 local utils = require "config.java.utils"
+local build = require "config.java.build"
 local M = {}
 
 function M.run(task)
@@ -17,10 +18,13 @@ function M.run(task)
     vim.notify(err, vim.log.levels.ERROR)
     return
   end
-  return utils.run_in_terminal(
-    "cd " .. vim.fn.shellescape(root) .. " && " .. vim.fn.shellescape(executable) .. " " .. task,
-    "Gradle"
-  )
+  if task == "bootRun" then
+    return utils.run_in_terminal(
+      "cd " .. vim.fn.shellescape(root) .. " && " .. vim.fn.shellescape(executable) .. " " .. task,
+      "Gradle"
+    )
+  end
+  return build.run("Gradle", executable, { task }, root)
 end
 
 function M.reload()

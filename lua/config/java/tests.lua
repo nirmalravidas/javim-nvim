@@ -1,7 +1,6 @@
 local utils = require "config.java.utils"
+local build_runner = require "config.java.build"
 local M = {}
-
-local last_result
 
 local function project_info()
   local root = utils.project_root()
@@ -15,46 +14,23 @@ local function project_info()
   return root, nil
 end
 
-local function run_terminal(command, title)
-  local ok, terminal_module = pcall(require, "toggleterm.terminal")
-  if not ok then
-    vim.notify("Toggleterm is not available", vim.log.levels.ERROR)
-    return nil
-  end
-  local terminal = terminal_module.Terminal:new {
-    cmd = command,
-    direction = "float",
-    hidden = false,
-    close_on_exit = false,
-  }
-  terminal:toggle()
-  return terminal
-end
-
 function M.run_all()
   local root, build = project_info()
   if not build then
     vim.notify("No Maven or Gradle project found", vim.log.levels.WARN)
     return
   end
-  local command
+  local executable, err
   if build == "maven" then
-    local executable, err = utils.find_executable(root, "mvnw", "mvn")
-    if not executable then
-      vim.notify(err, vim.log.levels.ERROR)
-      return
-    end
-    command = "cd " .. vim.fn.shellescape(root) .. " && " .. vim.fn.shellescape(executable) .. " test"
+    executable, err = utils.find_executable(root, "mvnw", "mvn")
   else
-    local executable, err = utils.find_executable(root, "gradlew", "gradle")
-    if not executable then
-      vim.notify(err, vim.log.levels.ERROR)
-      return
-    end
-    command = "cd " .. vim.fn.shellescape(root) .. " && " .. vim.fn.shellescape(executable) .. " test"
+    executable, err = utils.find_executable(root, "gradlew", "gradle")
   end
-  last_result = { root = root, build = build, status = "Running", command = command }
-  return run_terminal(command, "Java Tests")
+  if not executable then
+    vim.notify(err, vim.log.levels.ERROR)
+    return
+  end
+  return build_runner.run(build == "maven" and "Maven tests" or "Gradle tests", executable, { "test" }, root)
 end
 
 local function collect_reports(root)

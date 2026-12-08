@@ -24,7 +24,7 @@ The configuration uses Lazy.nvim to import AstroNvim v7 and the repository's `lu
 The architecture is modular enough for incremental Java IDE work. However, UI, process lifecycle, build execution, project detection, and command registration are coupled in a few places:
 
 - Java commands are registered only from the `nvim-jdtls` plugin `config` function.
-- Maven and Gradle modules share the terminal helper but do not share a build-system abstraction.
+- Maven and Gradle share executable resolution and a finite-build output/diagnostic runner; Spring's long-running processes retain ToggleTerm.
 - The standalone Spring controller remains single-process; the separate microservices module has a per-service terminal registry.
 - Project-root logic is repeated and sometimes differs between modules.
 - The service registry is manifest-based and separate from the Spring controller; there is no shared project/session/process model.
@@ -91,11 +91,11 @@ features and corrections.
 | Extract variable/refactor | PARTIALLY IMPLEMENTED | `lua/config/java/keymaps.lua` | JDTLS APIs and context-dependent behavior are not independently verified | P2 |
 | Extract method/constant | PARTIALLY IMPLEMENTED | `lua/config/java/keymaps.lua` | Context selection and real runtime behavior are unverified | P2 |
 | Logger generation | MISSING | No implementation or command | Only a generic JDTLS code-action menu exists | P2 |
-| Maven commands | PARTIALLY IMPLEMENTED | `lua/config/java/maven.lua`, `commands.lua` | Wrapper executable and command failure handling are weak | P1 |
-| Gradle commands | PARTIALLY IMPLEMENTED | `lua/config/java/gradle.lua`, `commands.lua` | Wrapper executable and task discovery are weak | P1 |
+| Maven commands | PARTIALLY IMPLEMENTED | `lua/config/java/maven.lua`, `commands.lua`, `build.lua` | Finite goals use async output; arbitrary Maven/plugin errors are not normalized | P1 |
+| Gradle commands | PARTIALLY IMPLEMENTED | `lua/config/java/gradle.lua`, `commands.lua`, `build.lua` | Finite tasks use async output; arbitrary Gradle/plugin errors are not normalized | P1 |
 | Wrapper detection | PARTIALLY IMPLEMENTED | `utils.lua` `find_executable()` | Now checks executable permission and resolves an installed fallback; still returns the fallback name if no system executable exists | P1 |
-| Floating build terminal | FULLY IMPLEMENTED | `utils.lua` | Terminal title is not represented in a model; no reusable status model | P2 |
-| Build failure handling | PARTIALLY IMPLEMENTED | ToggleTerm `close_on_exit=false` | Output remains visible, but errors are not parsed or surfaced structurally | P2 |
+| Floating build output | FULLY IMPLEMENTED | `lua/config/java/build.lua` | Only one finite build/test task can run at a time; Spring long-running tasks use ToggleTerm | P2 |
+| Build failure handling | PARTIALLY IMPLEMENTED | `lua/config/java/build.lua` | Maven/Gradle Java compiler diagnostics populate quickfix; other failures surface as exit status/output only | P2 |
 | Maven/Gradle reload | PARTIALLY IMPLEMENTED | build modules | Reload depends on `JdtUpdateConfig` and no confirmation that import completed | P2 |
 | Test execution | PARTIALLY IMPLEMENTED | Maven/Gradle test commands and JDTLS test keymaps | JDTLS test integration not independently verified end to end | P1 |
 | Spring build-tool detection | FULLY IMPLEMENTED | `spring.lua` `build_tool()` | Maven wins if both root markers exist | P2 |
@@ -366,7 +366,7 @@ verification gaps remain open unless explicitly noted.
 | Priority | Bug/Risk | Evidence | Impact |
 | --- | --- | --- | --- |
 | P0 | Core Java/DAP/test workflows still lack current end-to-end verification | Original audit had no live runtime test; follow-up only loaded modules and registered commands headlessly | Environment-specific failures may still block Java IDE use |
-| P2 | Build failures are not parsed into structured results | `lua/config/java/utils.lua`, Maven/Gradle terminal execution | Users must interpret output in the floating terminal |
+| P2 | Non-compiler build failures are not normalized into structured results | `lua/config/java/build.lua` | Compiler source diagnostics are parsed; other failures remain output/exit status |
 | P1 | JDTLS has no explicit restart/recovery workflow | `ftplugin/java.lua` only calls `start_or_attach`; no stop/restart handler | Stale clients require manual recovery |
 | P1 | Spring stop is an interrupt/fallback race | `spring.lua` sends Ctrl-C and force-stops after 1.5 seconds | It may leave descendants or stale job state in shells/process managers |
 | P1 | Standalone Spring controller state is global and single-process | `lua/config/java/spring.lua` `spring_terminal` | The separate microservices registry can manage multiple services, but Spring controller remains single-app |
@@ -608,13 +608,23 @@ The following implementation was added after the original audit:
 - Health URLs are polled periodically while managed services run. The interval
   and startup timeout are configurable per service and default to five and
   sixty seconds respectively.
+- Finite Maven/Gradle goals and `JavaTestRunAll` now use an asynchronous output
+  window. Common Maven and Gradle Java compiler diagnostics are parsed into
+  quickfix entries, the process exit code is reported, and failing builds with
+  source diagnostics open quickfix automatically. `JavaBuildOutput` reopens
+  the latest log. Spring Boot's long-running `spring-boot:run`/`bootRun` paths
+  remain on ToggleTerm to preserve process tracking and stop controls.
 
-These additions are implementation evidence, not proof of successful runtime
-execution. Real Spring processes, JUnit runs, DAP sessions, Docker, and
-Compose still require environment-specific verification. Services without a
+These additions are implementation evidence, not proof of complete runtime
+execution. A temporary offline Maven compiler-error fixture verified captured
+output, exit status, and quickfix diagnostics; controlled Maven and Gradle
+output also exercised both diagnostic formats. No Gradle executable is
+available here, so real Gradle project behavior remains unverified. Real Spring
+processes, JUnit runs, DAP sessions, Docker, and Compose still require
+environment-specific verification. Services without a
 health URL are treated as ready once their process is running. A startup health
-timeout leaves already-started services running. Test execution opens a build
-terminal; result data comes from generated Maven/Gradle XML
+timeout leaves already-started services running. Test execution uses the build
+output/diagnostic runner; result data comes from generated Maven/Gradle XML
 reports, without live test discovery or per-test rerun controls. Docker
 infrastructure recognition is heuristic, and the dashboard does not expose
 container health directly.
@@ -624,7 +634,7 @@ container health directly.
 | Feature | Current status | Evidence | Remaining limitation |
 | --- | --- | --- | --- |
 | JDTLS status and restart | PARTIALLY IMPLEMENTED | `lua/config/java/jdtls.lua`, `JavaJdtlsStatus`, `JavaJdtlsRestart` | Requires runtime verification against nvim-jdtls; restart reattaches the existing Java buffers only |
-| Maven/Gradle executable resolution | PARTIALLY IMPLEMENTED | `lua/config/java/utils.lua`, Maven/Gradle/test/service modules | Clear missing-command errors are implemented; build failures are not parsed from terminal output |
+| Maven/Gradle build execution | PARTIALLY IMPLEMENTED | `lua/config/java/build.lua`, Maven/Gradle/test modules | Common Java compiler diagnostics populate quickfix; other plugin/dependency errors remain in captured output |
 | Per-service start/stop/restart and terminal/log controls | PARTIALLY IMPLEMENTED | `lua/config/java/services.lua`, `lua/config/java/commands.lua` | Dependency ordering exists; process termination uses interrupt then force-stop; no runtime app test in this update |
 | Dependency-aware startup/shutdown | PARTIALLY IMPLEMENTED | `topological_order()`, `M.start()`, `M.stop_all()` in `services.lua` | Health gating requires `healthUrl`; no dependency graph UI or external infrastructure dependency support |
 | Spring profile/environment/JVM options | PARTIALLY IMPLEMENTED | Service manifest fields and start command in `services.lua` | Manifest is not a secrets store; profile changes restart the process; shell/runtime behavior needs project testing |
@@ -678,7 +688,7 @@ production readiness. Documentation-only features receive no full credit.
 ### Weaknesses
 
 - runtime verification is incomplete,
-- build failures are not parsed into structured results,
+- non-compiler build failures are not normalized into structured diagnostics,
 - JDTLS restart now exists but remains unverified against a running server,
 - process management lacks external dependency modeling, health history, and alert thresholds,
 - project/runtime automation is limited,
@@ -696,6 +706,6 @@ production readiness. Documentation-only features receive no full credit.
 
 1. Verify JDTLS restart/re-attachment and Java runtime status against a real project.
 2. Verify JUnit, DAP, Spring run/debug, service lifecycle, and Compose commands end to end.
-3. Add structured build output/failure parsing.
+3. Verify compiler diagnostics and captured output against representative real Maven and Gradle projects.
 4. Add dependency graph visualization and support external infrastructure dependencies.
 5. Add health history/alert thresholds and Compose container health display.

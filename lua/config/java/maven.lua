@@ -1,4 +1,5 @@
 local utils = require "config.java.utils"
+local build = require "config.java.build"
 local M = {}
 
 function M.run(goal)
@@ -13,10 +14,13 @@ function M.run(goal)
     vim.notify(err, vim.log.levels.ERROR)
     return
   end
-  return utils.run_in_terminal(
-    "cd " .. vim.fn.shellescape(root) .. " && " .. vim.fn.shellescape(executable) .. " " .. goal,
-    "Maven"
-  )
+  if goal == "spring-boot:run" then
+    return utils.run_in_terminal(
+      "cd " .. vim.fn.shellescape(root) .. " && " .. vim.fn.shellescape(executable) .. " " .. goal,
+      "Maven"
+    )
+  end
+  return build.run("Maven", executable, { goal }, root)
 end
 
 function M.reload()

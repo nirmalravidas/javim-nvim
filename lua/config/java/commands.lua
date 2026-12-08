@@ -1,5 +1,6 @@
 local maven = require "config.java.maven"
 local gradle = require "config.java.gradle"
+local build = require "config.java.build"
 local java_files = require "config.java.files"
 local codegen = require "config.java.codegen"
 local spring = require "config.java.spring"
@@ -60,6 +61,9 @@ vim.api.nvim_create_user_command("JavaGradleTest", function() gradle.run "test" 
 vim.api.nvim_create_user_command("JavaGradleClean", function() gradle.run "clean" end, {})
 vim.api.nvim_create_user_command("JavaGradleBootRun", function() gradle.run "bootRun" end, {})
 vim.api.nvim_create_user_command("JavaGradleReload", gradle.reload, {})
+vim.api.nvim_create_user_command("JavaBuildOutput", build.open_last, {
+  desc = "Reopen the latest Maven/Gradle build output",
+})
 
 vim.api.nvim_create_user_command("JavaSpringRun", spring.run, {})
 vim.api.nvim_create_user_command("JavaSpringDebug", spring.debug, {})

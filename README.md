@@ -365,11 +365,19 @@ There is no logger-generation command configured. Additional mappings:
 
 ## Maven, Gradle, and Spring Boot
 
-Build commands run in a floating ToggleTerm terminal. A project wrapper is
-used if executable; otherwise the matching system executable is resolved from
-`PATH`. If neither is executable, the command reports an error instead of
-launching an unresolved command. Build output and failures remain visible in
-the terminal; there is no structured build failure parser yet.
+Finite Maven/Gradle goals run asynchronously in a floating output window. The
+runner captures stdout/stderr, reports the exit code, and parses common Maven
+and Gradle Java compiler diagnostics into the quickfix list. Failed builds with
+source diagnostics open quickfix automatically; use `:copen`/`:cnext` to
+navigate them. Press `q` to close the output window, `<C-c>` to cancel a running
+build, and `:JavaBuildOutput` to reopen the latest output. Only one finite
+build/test command runs at a time.
+
+A project wrapper is used if executable; otherwise the matching system
+executable is resolved from `PATH`. If neither is executable, the command
+reports an error instead of launching an unresolved command. Spring Boot
+`spring-boot:run` and Gradle `bootRun` remain in ToggleTerm to preserve their
+tracked process lifecycle and stop controls.
 
 | Command | Key | Operation |
 | --- | --- | --- |
@@ -385,6 +393,7 @@ the terminal; there is no structured build failure parser yet.
 | `:JavaGradleClean` | `<Leader>jgc` | `gradle clean` |
 | `:JavaGradleBootRun` | — | `gradle bootRun` |
 | `:JavaGradleReload` | `<Leader>jgu` | Reload Gradle/JDTLS project |
+| `:JavaBuildOutput` | — | Reopen the latest finite build/test output |
 
 The floating Spring Boot controller is available with
 `:JavaSpringController` or `<Leader>jsc`. It shows the detected project/build
@@ -538,10 +547,11 @@ Additional lifecycle commands:
 
 ## Java tests and DAP status
 
-`:JavaTestRunAll` runs `test` in the current Maven or Gradle project through a
-floating terminal. `:JavaTestResults` reads Maven Surefire/Failsafe or Gradle
-XML reports and shows a summary. `:JavaTestStatus` reports JDTLS attachment,
-current DAP session state, build system, and test runner status.
+`:JavaTestRunAll` runs `test` in the current Maven or Gradle project using the
+captured build output and diagnostic quickfix integration. `:JavaTestResults`
+reads Maven Surefire/Failsafe or Gradle XML reports and shows a summary.
+`:JavaTestStatus` reports JDTLS attachment, current DAP session state, build
+system, and test runner status.
 
 The existing JDTLS test commands remain:
 
@@ -617,11 +627,13 @@ extension and a recognized test in the project.
   processes, profiles, health checks, and logs.
 - `lua/config/java/tests.lua`: Maven/Gradle test execution, XML report summary,
   and JDTLS/DAP status.
+- `lua/config/java/build.lua`: asynchronous build/test output capture, Java
+  compiler diagnostic parsing, and quickfix integration.
 - `lua/config/java/infrastructure.lua`: Docker/Compose availability and
   explicit Compose lifecycle commands.
 - `lua/config/java/keymaps.lua`: Java and build/debug shortcuts.
 - `lua/config/java/maven.lua`, `gradle.lua`, and `utils.lua`: build execution,
-  wrapper selection, project-root lookup, and terminal launch.
+  wrapper selection, project-root lookup, and long-running terminal launch.
 - `lua/plugins/java.lua`, `java-dap.lua`, and `astrolsp.lua`: Java LSP/DAP
   plugins and prevention of competing automatic JDTLS startup.
 - `lua/plugins/mason.lua`, `neo-tree.lua`, `none-ls.lua`, and
@@ -648,7 +660,9 @@ extension and a recognized test in the project.
   `:JavaGradleReload` requests a project reload.
 - If build commands fail, confirm that the project wrapper is executable or
   that `mvn`/`gradle` is installed and available on `PATH`. Build output is
-  shown in a floating terminal.
+  shown in the build output window; use `:JavaBuildOutput` to reopen it. The
+  quickfix list parses common Java compiler diagnostics, but not every plugin
+  or dependency-resolution error.
 
 ## Verification status
 
@@ -667,6 +681,10 @@ Verified so far:
 - The Java DAP adapter and JDTLS launch provider load with JDTLS 1.63.0.
 - Lua configuration syntax/formatting checks and a minimal Maven Java compile
   passed.
+- The asynchronous build runner parsed a deliberate Java compiler error from
+  an isolated offline Maven fixture. Controlled output also tested the Gradle
+  diagnostic format; a Gradle executable is not available here, so a real
+  Gradle project build was not tested.
 
 Not yet independently verified end to end:
 
