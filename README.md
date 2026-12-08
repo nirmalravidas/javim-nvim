@@ -405,6 +405,157 @@ also been smoke-tested independently. A temporary Spring Boot application was
 started, its HTTP endpoint was checked, and the controller stopped the process.
 A real Spring Boot debug launch has not been independently verified end to end.
 
+## Microservices workspace controller
+
+The microservices controller manages multiple Spring Boot services in the
+current workspace. It first reads
+`<workspace>/.java-ide/microservices.json`; if that file is absent, it falls
+back to `microservices.json`, then to immediate child directories that contain
+a Maven or Gradle Spring Boot project.
+
+Example manifest:
+
+```json
+{
+  "root": ".",
+  "services": [
+    {
+      "name": "api-gateway",
+      "path": "api-gateway",
+      "build": "maven",
+      "healthUrl": "http://localhost:8080/actuator/health",
+      "env": {
+        "SPRING_PROFILES_ACTIVE": "local"
+      }
+    },
+    {
+      "name": "orders",
+      "path": "orders",
+      "build": "gradle",
+      "healthUrl": "http://localhost:8081/actuator/health"
+    }
+  ]
+}
+```
+
+`root` is optional. Relative service paths are resolved from the workspace root,
+and `env` values are exported only for that service process. A custom `command`
+can replace the default Maven `spring-boot:run` or Gradle `bootRun` command.
+
+| Command | Operation |
+| --- | --- |
+| `:JavaMicroservicesController` | Open the floating service dashboard |
+| `:JavaMicroservicesReload` | Reload the service manifest |
+| `:JavaMicroservicesStartAll` | Start every registered service |
+| `:JavaMicroservicesStopAll` | Stop every running registered service |
+| `:JavaMicroservicesRestartAll` | Restart every registered service |
+| `:JavaMicroservicesRestart [name]` | Restart one service |
+| `:JavaMicroservicesStart [name]` | Start one service |
+| `:JavaMicroservicesStop [name]` | Stop one service |
+| `:JavaMicroservicesTerminal [name]` | Hide/show one service terminal |
+| `:JavaMicroservicesLogs [name]` | Open one service log |
+
+The dashboard keymaps are `<Leader>jms` to open it, `<Leader>jma` to start all,
+`<Leader>jmz` to stop all, `<Leader>jmr` to restart all, and `<Leader>jmu` to
+reload the manifest.
+
+Inside the dashboard:
+
+- `a` starts all services.
+- `z` stops all services.
+- `r` restarts all services.
+- `s` starts the selected service.
+- `x` stops the selected service.
+- `t` hides or shows the selected service terminal.
+- `u` refreshes the dashboard.
+- `R` reloads the manifest.
+- `q` or `<Esc>` closes the dashboard.
+
+When `healthUrl` is configured, the controller makes a one-shot `curl` check
+when a service starts or the dashboard is opened/refreshed; this is not
+continuous monitoring. Docker Compose lifecycle commands are documented
+below. Service dependency ordering, distributed debugging, and dependency
+graphing are not implemented. `dependsOn` values are not currently acted on.
+
+## Spring service lifecycle and logs
+
+The microservices manifest may define Spring profiles, JVM arguments, and a
+log file:
+
+```json
+{
+  "name": "orders",
+  "path": "orders",
+  "build": "maven",
+  "profiles": ["local", "dev"],
+  "jvmArgs": ["-Xms256m", "-Xmx1024m"],
+  "logFile": "logs/orders.log",
+  "healthUrl": "http://localhost:8081/actuator/health",
+  "env": {
+    "SERVER_PORT": "8081"
+  }
+}
+```
+
+Each service writes output to its configured log file, or to the profile's
+state directory at `java-development-nvim/services/<name>.log`. Use
+`:JavaMicroservicesLogs [name]` or press `o` in the microservices dashboard to
+open the log. Press `e` in the dashboard to select a configured Spring profile;
+if a running service uses that profile, it is restarted with the profile.
+The first entry in `profiles` is used by default. JVM arguments are passed
+through `JAVA_TOOL_OPTIONS`. Keep credentials out of the manifest; its
+environment values are passed to a shell command when a service is launched.
+
+Additional lifecycle commands:
+
+| Command | Operation |
+| --- | --- |
+| `:JavaMicroservicesRestart [name]` | Restart one service |
+| `:JavaMicroservicesLogs [name]` | Open one service log |
+
+## Java tests and DAP status
+
+`:JavaTestRunAll` runs `test` in the current Maven or Gradle project through a
+floating terminal. `:JavaTestResults` reads Maven Surefire/Failsafe or Gradle
+XML reports and shows a summary. `:JavaTestStatus` reports JDTLS attachment,
+current DAP session state, build system, and test runner status.
+
+The existing JDTLS test commands remain:
+
+- `<Leader>jtC` — run/debug the current test class
+- `<Leader>jtM` — run/debug the nearest test method
+- `<Leader>jtA` — run all project tests
+- `<Leader>jtR` — open test reports
+- `<Leader>jtS` — show test/DAP status
+
+DAP status and UI behavior are runtime-dependent on the Java DAP and Java test
+Mason packages and are not proof of an end-to-end debugging result.
+
+## Docker and Docker Compose
+
+The infrastructure commands detect `compose.yaml`, `compose.yml`,
+`docker-compose.yaml`, or `docker-compose.yml` and use Docker Compose v2 or
+Docker Compose v1 when available.
+
+| Command | Operation |
+| --- | --- |
+| `:JavaDockerStatus` | Check Docker and Compose availability |
+| `:JavaDockerComposeUp` | Start Compose services in detached mode |
+| `:JavaDockerComposeDown` | Stop and remove Compose services |
+| `:JavaDockerComposeRestart` | Restart Compose services |
+| `:JavaDockerComposePs` | Show Compose service status |
+| `:JavaDockerComposeLogs` | Follow Compose logs |
+| `:JavaDockerComposePull` | Pull Compose images |
+
+`<Leader>jdi` opens Docker status; `<Leader>jds`, `<Leader>jdS`,
+`<Leader>jdr`, and `<Leader>jdl` start, stop, restart, and follow Compose logs.
+
+`:JavaDockerStatus` reports Docker/Compose availability and heuristically
+recognizes PostgreSQL, MySQL, MongoDB, Redis, Kafka, and RabbitMQ references in
+the Compose file. Use `:JavaDockerComposePs` to inspect actual container
+status. These commands do not start or stop containers unless an explicit
+Compose lifecycle command is run; `:JavaDockerComposePull` downloads images.
+
 ## Debugging and tests
 
 Java DAP and DAP UI are configured with these mappings:
@@ -434,8 +585,15 @@ extension and a recognized test in the project.
 - `lua/config/java/codegen.lua`: JDTLS code-action filtering for the
   generation commands.
 - `lua/config/java/commands.lua`: Java, Maven, Gradle, and Spring user
-  commands.
+  commands, microservices controls, Java test reports, and Docker Compose
+  actions.
 - `lua/config/java/spring.lua`: floating Spring Boot run/debug/stop controller.
+- `lua/config/java/services.lua`: microservices manifest discovery, per-service
+  processes, profiles, health checks, and logs.
+- `lua/config/java/tests.lua`: Maven/Gradle test execution, XML report summary,
+  and JDTLS/DAP status.
+- `lua/config/java/infrastructure.lua`: Docker/Compose availability and
+  explicit Compose lifecycle commands.
 - `lua/config/java/keymaps.lua`: Java and build/debug shortcuts.
 - `lua/config/java/maven.lua`, `gradle.lua`, and `utils.lua`: build execution,
   wrapper selection, project-root lookup, and terminal launch.

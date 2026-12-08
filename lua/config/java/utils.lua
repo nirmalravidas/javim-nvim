@@ -19,7 +19,8 @@ end
 
 function M.find_executable(root, wrapper, fallback)
   local candidate = root .. "/" .. wrapper
-  if vim.fn.filereadable(candidate) == 1 then return candidate end
+  if vim.fn.executable(candidate) == 1 then return candidate end
+  if vim.fn.executable(fallback) == 1 then return vim.fn.exepath(fallback) end
   return fallback
 end
 

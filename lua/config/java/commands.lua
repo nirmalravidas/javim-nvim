@@ -3,6 +3,9 @@ local gradle = require "config.java.gradle"
 local java_files = require "config.java.files"
 local codegen = require "config.java.codegen"
 local spring = require "config.java.spring"
+local services = require "config.java.services"
+local tests = require "config.java.tests"
+local infrastructure = require "config.java.infrastructure"
 
 vim.api.nvim_create_user_command("JavaCodeAction", codegen.all, {
   desc = "Show Java code actions",
@@ -51,3 +54,86 @@ vim.api.nvim_create_user_command("JavaSpringDebug", spring.debug, {})
 vim.api.nvim_create_user_command("JavaSpringStop", spring.stop, {})
 vim.api.nvim_create_user_command("JavaSpringTerminal", spring.toggle_terminal, {})
 vim.api.nvim_create_user_command("JavaSpringController", spring.open, {})
+
+vim.api.nvim_create_user_command("JavaMicroservicesController", services.open, {
+  desc = "Open the microservices controller",
+})
+vim.api.nvim_create_user_command("JavaMicroservicesReload", services.reload, {
+  desc = "Reload the microservices manifest",
+})
+vim.api.nvim_create_user_command("JavaMicroservicesStartAll", services.start_all, {
+  desc = "Start all registered microservices",
+})
+vim.api.nvim_create_user_command("JavaMicroservicesStopAll", services.stop_all, {
+  desc = "Stop all running microservices",
+})
+vim.api.nvim_create_user_command("JavaMicroservicesRestartAll", services.restart_all, {
+  desc = "Restart all registered microservices",
+})
+vim.api.nvim_create_user_command("JavaMicroservicesStart", function(opts)
+  services.start(opts.args)
+end, {
+  nargs = "?",
+  complete = services.complete,
+  desc = "Start one microservice",
+})
+vim.api.nvim_create_user_command("JavaMicroservicesStop", function(opts)
+  services.stop(opts.args)
+end, {
+  nargs = "?",
+  complete = services.complete,
+  desc = "Stop one microservice",
+})
+vim.api.nvim_create_user_command("JavaMicroservicesTerminal", function(opts)
+  services.toggle_terminal(opts.args)
+end, {
+  nargs = "?",
+  complete = services.complete,
+  desc = "Show or hide one microservice terminal",
+})
+vim.api.nvim_create_user_command("JavaMicroservicesRestart", function(opts)
+  services.restart(opts.args)
+end, {
+  nargs = "?",
+  complete = services.complete,
+  desc = "Restart one microservice",
+})
+vim.api.nvim_create_user_command("JavaMicroservicesLogs", function(opts)
+  services.open_logs(opts.args)
+end, {
+  nargs = "?",
+  complete = services.complete,
+  desc = "Open one microservice log",
+})
+
+vim.api.nvim_create_user_command("JavaTestResults", tests.open_results, {
+  desc = "Open Java test results",
+})
+vim.api.nvim_create_user_command("JavaTestStatus", tests.status, {
+  desc = "Show Java test and DAP status",
+})
+vim.api.nvim_create_user_command("JavaTestRunAll", tests.run_all, {
+  desc = "Run all project tests",
+})
+
+vim.api.nvim_create_user_command("JavaDockerStatus", infrastructure.status, {
+  desc = "Show Docker and Compose status",
+})
+vim.api.nvim_create_user_command("JavaDockerComposeUp", infrastructure.compose_up, {
+  desc = "Start Docker Compose services",
+})
+vim.api.nvim_create_user_command("JavaDockerComposeDown", infrastructure.compose_down, {
+  desc = "Stop Docker Compose services",
+})
+vim.api.nvim_create_user_command("JavaDockerComposeRestart", infrastructure.compose_restart, {
+  desc = "Restart Docker Compose services",
+})
+vim.api.nvim_create_user_command("JavaDockerComposePs", infrastructure.compose_ps, {
+  desc = "Show Docker Compose services",
+})
+vim.api.nvim_create_user_command("JavaDockerComposeLogs", infrastructure.compose_logs, {
+  desc = "Show Docker Compose logs",
+})
+vim.api.nvim_create_user_command("JavaDockerComposePull", infrastructure.compose_pull, {
+  desc = "Pull Docker Compose images",
+})

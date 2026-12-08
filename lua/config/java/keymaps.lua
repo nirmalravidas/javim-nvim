@@ -44,6 +44,23 @@ java_map("<Leader>jsd", "<Cmd>JavaSpringDebug<CR>", "Spring: debug")
 java_map("<Leader>jss", "<Cmd>JavaSpringStop<CR>", "Spring: stop")
 java_map("<Leader>jst", "<Cmd>JavaSpringTerminal<CR>", "Spring: hide/show run terminal")
 
+java_map("<Leader>jm", "<Nop>", "Microservices")
+java_map("<Leader>jms", "<Cmd>JavaMicroservicesController<CR>", "Microservices: open controller")
+java_map("<Leader>jma", "<Cmd>JavaMicroservicesStartAll<CR>", "Microservices: start all")
+java_map("<Leader>jmz", "<Cmd>JavaMicroservicesStopAll<CR>", "Microservices: stop all")
+java_map("<Leader>jmr", "<Cmd>JavaMicroservicesRestartAll<CR>", "Microservices: restart all")
+java_map("<Leader>jmu", "<Cmd>JavaMicroservicesReload<CR>", "Microservices: reload manifest")
+
+java_map("<Leader>jtA", "<Cmd>JavaTestRunAll<CR>", "Java test: run all")
+java_map("<Leader>jtR", "<Cmd>JavaTestResults<CR>", "Java test: open results")
+java_map("<Leader>jtS", "<Cmd>JavaTestStatus<CR>", "Java test/DAP status")
+
+java_map("<Leader>jdi", "<Cmd>JavaDockerStatus<CR>", "Docker: status")
+java_map("<Leader>jds", "<Cmd>JavaDockerComposeUp<CR>", "Docker: compose start")
+java_map("<Leader>jdS", "<Cmd>JavaDockerComposeDown<CR>", "Docker: compose stop")
+java_map("<Leader>jdr", "<Cmd>JavaDockerComposeRestart<CR>", "Docker: compose restart")
+java_map("<Leader>jdl", "<Cmd>JavaDockerComposeLogs<CR>", "Docker: compose logs")
+
 java_map("<Leader>jdb", function() require("dap").toggle_breakpoint() end, "DAP: toggle breakpoint")
 java_map("<Leader>jdc", function() require("dap").continue() end, "DAP: continue")
 java_map("<Leader>jdO", function() require("dap").step_over() end, "DAP: step over")
