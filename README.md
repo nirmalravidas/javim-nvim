@@ -76,7 +76,7 @@ Clone this repository into the configuration directory (replace
 `<repository-url>` with its public Git URL after publication):
 
 ```sh
-git clone <repository-url> ~/.config/java-development-nvim
+git clone https://github.com/nirmalravidas/java-development-nvim.git ~/.config/java-development-nvim
 cd ~/.config/java-development-nvim
 ./scripts/install-jdtls.sh
 ```
