@@ -434,6 +434,7 @@ Example manifest:
       "path": "api-gateway",
       "build": "maven",
       "healthUrl": "http://localhost:8080/actuator/health",
+      "dependsOn": ["orders"],
       "env": {
         "SPRING_PROFILES_ACTIVE": "local"
       }
@@ -442,7 +443,9 @@ Example manifest:
       "name": "orders",
       "path": "orders",
       "build": "gradle",
-      "healthUrl": "http://localhost:8081/actuator/health"
+      "healthUrl": "http://localhost:8081/actuator/health",
+      "healthInterval": 5,
+      "healthTimeout": 60
     }
   ]
 }
@@ -481,11 +484,21 @@ Inside the dashboard:
 - `R` reloads the manifest.
 - `q` or `<Esc>` closes the dashboard.
 
-When `healthUrl` is configured, the controller makes a one-shot `curl` check
-when a service starts or the dashboard is opened/refreshed; this is not
-continuous monitoring. Docker Compose lifecycle commands are documented
-below. Service dependency ordering, distributed debugging, and dependency
-graphing are not implemented. `dependsOn` values are not currently acted on.
+`dependsOn` lists service names that must start before the service. Start-all
+and individual start commands use dependency order and wait for each configured
+health URL before starting dependents. Services without a `healthUrl` are
+considered ready once their process is running. Unknown dependencies and
+dependency cycles block startup. Start failures or health timeouts stop the
+sequence; already-started dependencies are left running.
+
+Health checks run with `curl` while the Neovim session and service process are
+active. `healthInterval` is the probe interval in seconds (default `5`);
+`healthTimeout` is the startup wait limit in seconds (default `60`). Stop-all
+shuts services down in reverse dependency order. A service cannot be stopped
+individually while an active dependent still needs it. Stopping sends an
+interrupt and force-stops the terminal job if it does not exit within about
+1.5 seconds. `curl` is required for URL checks; when it is unavailable the
+health check reports an error and does not start downstream services.
 
 ## Spring service lifecycle and logs
 

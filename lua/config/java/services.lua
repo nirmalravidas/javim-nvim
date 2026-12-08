@@ -6,8 +6,10 @@ local manifest_path
 local services = {}
 local process_by_name = {}
 local health_by_name = {}
+local health_monitoring = {}
 local profile_by_name = {}
 local log_by_name = {}
+local starting = {}
 
 local panel_buf
 local panel_win
@@ -83,6 +85,9 @@ end
 local function resolve_service(service)
   local name = tostring(service.name or "")
   local path = service.path
+  local depends_on = service.dependsOn or service.depends_on or {}
+  if type(depends_on) == "string" then depends_on = { depends_on } end
+  if type(depends_on) ~= "table" then depends_on = {} end
   if not path or path == "" then path = name end
   if not path:match("^/") then
     path = workspace_root .. "/" .. path
@@ -98,7 +103,9 @@ local function resolve_service(service)
     profiles = service.profiles or {},
     jvm_args = service.jvmArgs or service.jvm_args or {},
     log_file = service.logFile or service.log_file,
-    depends_on = service.dependsOn or service.depends_on or {},
+    depends_on = depends_on,
+    health_interval = math.max(1, tonumber(service.healthInterval or service.health_interval) or 5),
+    health_timeout = math.max(1, tonumber(service.healthTimeout or service.health_timeout) or 60),
   }
 end
 
@@ -154,6 +161,52 @@ local function active_process(name)
   return true
 end
 
+local function service_map()
+  local by_name = {}
+  for _, service in ipairs(services) do
+    by_name[service.name] = service
+  end
+  return by_name
+end
+
+local function topological_order(target_name)
+  local by_name = service_map()
+  local order, visiting, visited = {}, {}, {}
+
+  local function visit(service)
+    if visiting[service.name] then
+      return false, "Dependency cycle includes '" .. service.name .. "'."
+    end
+    if visited[service.name] then return true end
+    visiting[service.name] = true
+    for _, dependency_name in ipairs(service.depends_on) do
+      local dependency = by_name[dependency_name]
+      if not dependency then
+        return false, "Service '" .. service.name .. "' depends on unknown service '" .. dependency_name .. "'."
+      end
+      local ok, err = visit(dependency)
+      if not ok then return false, err end
+    end
+    visiting[service.name] = nil
+    visited[service.name] = true
+    order[#order + 1] = service
+    return true
+  end
+
+  if target_name then
+    local target = by_name[target_name]
+    if not target then return nil, "Unknown microservice: " .. target_name end
+    local ok, err = visit(target)
+    if not ok then return nil, err end
+  else
+    for _, service in ipairs(services) do
+      local ok, err = visit(service)
+      if not ok then return nil, err end
+    end
+  end
+  return order
+end
+
 local function find_service(name)
   if not name or name == "" then
     if #services == 1 then return services[1] end
@@ -207,17 +260,7 @@ function M.reload()
   return true
 end
 
-function M.start(name)
-  if #services == 0 then load_manifest() end
-  local service = find_service(name)
-  if not service then
-    vim.notify(name and ("Unknown microservice: " .. name) or "Select a service name.", vim.log.levels.WARN)
-    return nil
-  end
-  if active_process(service.name) then
-    vim.notify("Microservice '" .. service.name .. "' is already running.", vim.log.levels.INFO)
-    return process_by_name[service.name]
-  end
+local function launch_service(service)
   if vim.fn.isdirectory(service.path) ~= 1 then
     vim.notify("Microservice path does not exist: " .. service.path, vim.log.levels.ERROR)
     return nil
@@ -287,35 +330,296 @@ function M.start(name)
       silent = true,
     })
   end
-  M.refresh_health(service)
   return terminal
 end
 
-function M.stop(name)
-  if #services == 0 then load_manifest() end
-  local service = find_service(name)
-  if service then
-    local terminal = process_by_name[service.name]
-    if not terminal or not terminal.job_id then
-      vim.notify("Microservice '" .. service.name .. "' is not running.", vim.log.levels.INFO)
+local function render_health_status()
+  if not panel_buf or not vim.api.nvim_buf_is_valid(panel_buf) then return end
+  local lines = {}
+  for _, service in ipairs(services) do
+    local running = active_process(service.name)
+    local status = health_by_name[service.name] or (running and "Running" or "Stopped")
+    table.insert(lines, string.format("%-24s %-10s %s", service.name, status, service.path))
+  end
+  if #lines == 0 then table.insert(lines, "No Spring services detected") end
+  vim.bo[panel_buf].modifiable = true
+  vim.api.nvim_buf_set_lines(panel_buf, 7, -1, false, lines)
+  vim.bo[panel_buf].modifiable = false
+end
+
+local function probe_health(service, callback)
+  if not active_process(service.name) then
+    health_by_name[service.name] = "Stopped"
+    render_health_status()
+    callback(false)
+    return
+  end
+  if not service.health_url then
+    health_by_name[service.name] = "Running"
+    render_health_status()
+    callback(true)
+    return
+  end
+  if vim.fn.executable("curl") ~= 1 then
+    health_by_name[service.name] = "Health unavailable"
+    render_health_status()
+    vim.notify("curl is required to check health for '" .. service.name .. "'.", vim.log.levels.ERROR)
+    callback(false, "curl unavailable")
+    return
+  end
+
+  health_by_name[service.name] = "Checking"
+  render_health_status()
+  local expected_terminal = process_by_name[service.name]
+  vim.system(
+    { "curl", "--fail", "--silent", "--show-error", "--max-time", "2", service.health_url },
+    { text = true },
+    vim.schedule_wrap(function(result)
+      if process_by_name[service.name] ~= expected_terminal or not active_process(service.name) then
+        health_by_name[service.name] = "Stopped"
+        render_health_status()
+        callback(false)
+        return
+      end
+      local healthy = result.code == 0
+      health_by_name[service.name] = healthy and "Healthy" or "Unhealthy"
+      render_health_status()
+      callback(healthy)
+    end)
+  )
+end
+
+local function wait_for_ready(service, deadline, callback)
+  if not active_process(service.name) then
+    health_by_name[service.name] = "Stopped"
+    render_health_status()
+    callback(false)
+    return
+  end
+  if not service.health_url then
+    health_by_name[service.name] = "Running"
+    render_health_status()
+    callback(true)
+    return
+  end
+  if vim.uv.now() >= deadline then
+    health_by_name[service.name] = "Unhealthy"
+    render_health_status()
+    vim.notify(
+      "Timed out waiting for health check on '" .. service.name .. "' (" .. service.health_url .. ").",
+      vim.log.levels.ERROR
+    )
+    callback(false)
+    return
+  end
+
+  probe_health(service, function(healthy, probe_error)
+    if healthy then
+      callback(true)
+    elseif probe_error then
+      callback(false, probe_error)
+    elseif vim.uv.now() >= deadline then
+      wait_for_ready(service, deadline, callback)
+    else
+      vim.defer_fn(function()
+        wait_for_ready(service, deadline, callback)
+      end, service.health_interval * 1000)
+    end
+  end)
+end
+
+local function start_health_monitor(service)
+  if not service.health_url or health_monitoring[service.name] then return end
+  if vim.fn.executable("curl") ~= 1 then return end
+  local monitor_token = {}
+  health_monitoring[service.name] = monitor_token
+  local function poll()
+    if health_monitoring[service.name] ~= monitor_token then return end
+    if not active_process(service.name) then
+      health_monitoring[service.name] = nil
+      render_health_status()
+      return
+    end
+    probe_health(service, function(_, probe_error)
+      if health_monitoring[service.name] ~= monitor_token then return end
+      if probe_error then
+        health_monitoring[service.name] = nil
+        return
+      end
+      vim.defer_fn(poll, service.health_interval * 1000)
+    end)
+  end
+  vim.defer_fn(poll, 0)
+end
+
+local function start_sequence(order, callback)
+  for _, service in ipairs(order) do
+    if starting[service.name] then
+      vim.notify("Microservice '" .. service.name .. "' is already starting.", vim.log.levels.WARN)
+      if callback then callback(false) end
       return false
     end
+  end
+  for _, service in ipairs(order) do
+    starting[service.name] = true
+  end
 
-    vim.api.nvim_chan_send(terminal.job_id, "\003")
-    vim.defer_fn(function()
-      if vim.fn.jobwait({ terminal.job_id }, 0)[1] == -1 then vim.fn.jobstop(terminal.job_id) end
+  local function finish(success, failed_service)
+    for _, service in ipairs(order) do
+      starting[service.name] = nil
+      if active_process(service.name) then start_health_monitor(service) end
+    end
+    if success then
+      vim.notify("Microservice startup sequence completed.", vim.log.levels.INFO)
+    elseif failed_service then
+      vim.notify("Startup stopped because '" .. failed_service.name .. "' did not become ready.", vim.log.levels.ERROR)
+    end
+    if callback then callback(success) end
+  end
+
+  local function start_at(index)
+    local service = order[index]
+    if not service then
+      finish(true)
+      return
+    end
+    if active_process(service.name) then
+      wait_for_ready(service, vim.uv.now() + service.health_timeout * 1000, function(ready)
+        if ready then start_at(index + 1) else finish(false, service) end
+      end)
+      return
+    end
+
+    local terminal = launch_service(service)
+    if not terminal then
+      finish(false, service)
+      return
+    end
+    if not service.health_url then
+      health_by_name[service.name] = "Running"
+      render_health_status()
+      start_at(index + 1)
+      return
+    end
+    wait_for_ready(service, vim.uv.now() + service.health_timeout * 1000, function(ready)
+      if ready then start_at(index + 1) else finish(false, service) end
+    end)
+  end
+
+  start_at(1)
+  return true
+end
+
+function M.start(name)
+  if #services == 0 then load_manifest() end
+  local service = find_service(name)
+  if not service then
+    vim.notify(name and ("Unknown microservice: " .. name) or "Select a service name.", vim.log.levels.WARN)
+    return false
+  end
+  local order, err = topological_order(service.name)
+  if not order then
+    vim.notify(err, vim.log.levels.ERROR)
+    return false
+  end
+  return start_sequence(order)
+end
+
+local function stop_process(service, callback)
+  health_monitoring[service.name] = nil
+  local terminal = process_by_name[service.name]
+  if not terminal or not terminal.job_id or not active_process(service.name) then
+    process_by_name[service.name] = nil
+    health_by_name[service.name] = "Stopped"
+    render_health_status()
+    callback(true)
+    return
+  end
+
+  vim.api.nvim_chan_send(terminal.job_id, "\003")
+  local attempts = 0
+  local function check_exit()
+    if vim.fn.jobwait({ terminal.job_id }, 0)[1] ~= -1 then
       process_by_name[service.name] = nil
       health_by_name[service.name] = "Stopped"
-    end, 1500)
-    return true
-  end
+      render_health_status()
+      callback(true)
+      return
+    end
+    attempts = attempts + 1
+    if attempts < 15 then
+      vim.defer_fn(check_exit, 100)
+      return
+    end
 
-  if not name or name == "" then
-    vim.notify("Select a service name.", vim.log.levels.WARN)
-  else
-    vim.notify("Unknown microservice: " .. name, vim.log.levels.WARN)
+    vim.fn.jobstop(terminal.job_id)
+    vim.defer_fn(function()
+      local stopped = vim.fn.jobwait({ terminal.job_id }, 0)[1] ~= -1
+      if stopped then
+        process_by_name[service.name] = nil
+        health_by_name[service.name] = "Stopped"
+      else
+        health_by_name[service.name] = "Stop failed"
+        vim.notify("Could not stop microservice '" .. service.name .. "'.", vim.log.levels.ERROR)
+      end
+      render_health_status()
+      callback(stopped)
+    end, 200)
+  end
+  vim.defer_fn(check_exit, 100)
+end
+
+local function stop_sequence(order, callback)
+  local success = true
+  local function stop_at(index)
+    local service = order[index]
+    if not service then
+      if callback then callback(success) end
+      return
+    end
+    stop_process(service, function(stopped)
+      success = success and stopped
+      stop_at(index - 1)
+    end)
+  end
+  stop_at(#order)
+end
+
+local function depends_on(service, target_name, visited)
+  visited = visited or {}
+  if visited[service.name] then return false end
+  visited[service.name] = true
+  for _, dependency_name in ipairs(service.depends_on) do
+    if dependency_name == target_name then return true end
+    local dependency = find_service(dependency_name)
+    if dependency and depends_on(dependency, target_name, visited) then return true end
   end
   return false
+end
+
+function M.stop(name, callback)
+  if #services == 0 then load_manifest() end
+  local service = find_service(name)
+  if not service then
+    vim.notify(name and ("Unknown microservice: " .. name) or "Select a service name.", vim.log.levels.WARN)
+    if callback then callback(false) end
+    return false
+  end
+
+  for _, candidate in ipairs(services) do
+    if candidate.name ~= service.name
+      and (active_process(candidate.name) or starting[candidate.name])
+      and depends_on(candidate, service.name) then
+      vim.notify(
+        "Stop dependent service '" .. candidate.name .. "' before stopping '" .. service.name .. "'.",
+        vim.log.levels.WARN
+      )
+      if callback then callback(false) end
+      return false
+    end
+  end
+  stop_process(service, callback or function() end)
+  return true
 end
 
 function M.restart(name)
@@ -327,14 +631,9 @@ function M.restart(name)
   end
   if not active_process(service.name) then return M.start(service.name) end
 
-  M.stop(service.name)
-  vim.defer_fn(function()
-    local terminal = process_by_name[service.name]
-    if terminal and terminal.job_id then vim.fn.jobstop(terminal.job_id) end
-    process_by_name[service.name] = nil
-    health_by_name[service.name] = "Stopped"
-    M.start(service.name)
-  end, 1600)
+  return M.stop(service.name, function(stopped)
+    if stopped then M.start(service.name) end
+  end)
 end
 
 function M.set_profile(name, profile)
@@ -373,24 +672,33 @@ end
 
 function M.start_all()
   if #services == 0 then load_manifest() end
-  for _, service in ipairs(services) do M.start(service.name) end
+  local order, err = topological_order()
+  if not order then
+    vim.notify(err, vim.log.levels.ERROR)
+    return false
+  end
+  return start_sequence(order)
 end
 
-function M.stop_all()
+function M.stop_all(callback)
   if #services == 0 then load_manifest() end
-  for _, service in ipairs(services) do M.stop(service.name) end
+  local order, err = topological_order()
+  if not order then
+    vim.notify("Invalid dependency graph; stopping in reverse manifest order. " .. err, vim.log.levels.WARN)
+    order = vim.deepcopy(services)
+  end
+  stop_sequence(order, callback)
+  return true
 end
 
 function M.restart_all()
-  M.stop_all()
-  vim.defer_fn(function()
-    for name, terminal in pairs(process_by_name) do
-      if terminal and terminal.job_id then vim.fn.jobstop(terminal.job_id) end
+  M.stop_all(function(stopped)
+    if stopped then
+      M.start_all()
+    else
+      vim.notify("Not restarting services because one or more services failed to stop.", vim.log.levels.ERROR)
     end
-    process_by_name = {}
-    health_by_name = {}
-    M.start_all()
-  end, 1600)
+  end)
 end
 
 function M.toggle_terminal(name)
@@ -409,36 +717,7 @@ function M.toggle_terminal(name)
 end
 
 function M.refresh_health(service)
-  if not service or not service.health_url then
-    if service then health_by_name[service.name] = active_process(service.name) and "Running" or "Stopped" end
-    return
-  end
-  if not active_process(service.name) then
-    health_by_name[service.name] = "Stopped"
-    return
-  end
-  health_by_name[service.name] = "Checking"
-  if vim.system then
-    vim.system(
-      { "curl", "--fail", "--silent", "--show-error", "--max-time", "2", service.health_url },
-      { text = true },
-      vim.schedule_wrap(function(out)
-        health_by_name[service.name] = out.code == 0 and "Healthy" or "Unhealthy"
-        if panel_buf and vim.api.nvim_buf_is_valid(panel_buf) then
-          vim.bo[panel_buf].modifiable = true
-          local lines = {}
-          for _, item in ipairs(services) do
-            local running = active_process(item.name)
-            local status = health_by_name[item.name] or (running and "Running" or "Stopped")
-            table.insert(lines, string.format("%-24s %-10s %s", item.name, status, item.path))
-          end
-          if #lines == 0 then table.insert(lines, "No Spring services detected") end
-          vim.api.nvim_buf_set_lines(panel_buf, 7, -1, false, lines)
-          vim.bo[panel_buf].modifiable = false
-        end
-      end)
-    )
-  end
+  if service then probe_health(service, function() end) end
 end
 
 function M.complete()
@@ -475,7 +754,13 @@ function M.open()
   source_win = vim.api.nvim_get_current_win()
   source_buf = vim.api.nvim_get_current_buf()
 
-  for _, service in ipairs(services) do M.refresh_health(service) end
+  for _, service in ipairs(services) do
+    if active_process(service.name) and service.health_url then
+      start_health_monitor(service)
+    else
+      M.refresh_health(service)
+    end
+  end
   local lines = {
     "Microservices Controller",
     "Workspace: " .. vim.fn.fnamemodify(workspace_root, ":t"),

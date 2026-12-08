@@ -15,7 +15,7 @@ The project is a focused, modular AstroNvim Java profile rather than a complete 
 
 The strongest evidence is configuration and implementation present in source. Several user-facing claims remain runtime-dependent and are conservatively marked `NOT VERIFIED`, especially JDTLS attachment in a real project, JUnit integration, DAP execution, and real Spring Boot debugging.
 
-These additions are still partial integrations: service dependencies are not orchestrated, health checks are one-shot rather than continuous, test results are summarized from XML rather than managed as live test sessions, Docker support is Compose-focused, and no cohesive IDE-wide dashboard exists. Runtime workflows remain environment-dependent and are not independently validated by this follow-up.
+These additions are still partial integrations: service dependencies now have basic ordering and health gating, while health monitoring has no history or alert thresholds. Test results are summarized from XML rather than managed as live test sessions, Docker support is Compose-focused, and no cohesive IDE-wide dashboard exists. Runtime workflows remain environment-dependent and are not independently validated by this follow-up.
 
 ## 2. Existing Project Architecture
 
@@ -375,12 +375,16 @@ verification gaps remain open unless explicitly noted.
 | P2 | Project root detection can choose monorepo `.git` or nearest marker | `.git` is a marker, and Maven/Gradle modules are not explicit | Maven/Gradle may run in an unintended module/root |
 | P2 | Code-action matching relies on action title text | `codegen.lua` title filters | Different JDTLS action titles can hide valid actions |
 | P2 | Reload does not prove project import succeeded | Maven/Gradle reload only runs `JdtUpdateConfig` | Users receive no reload completion or failure result |
-| P2 | Health is one-shot and log management is basic | `lua/config/java/services.lua` | No continuous monitoring, log search, or structured log view |
+| P2 | Health monitoring and log management are basic | `lua/config/java/services.lua` | No health history, alert thresholds, log search, or structured log view |
 | P2 | Dashboard file is disabled | `lua/plugins/user.lua` starts with `if true then return {} end` | A microservices controller exists, but no unified IDE dashboard |
 | P2 | Neo-tree creation mapping may operate on stale or renamed nodes | Uses `state.tree:get_node()` and node.path | Destination behavior needs runtime verification |
 | P3 | No Unicode identifier support | Lua identifier validation uses ASCII patterns | Valid Java identifiers outside the simple ASCII set may be rejected |
 
 ## 16. Missing Features
+
+The following list is the original pre-implementation gap inventory. Several
+items have since been partially implemented; the current status is summarized
+in the post-audit update below.
 
 Major missing features include:
 
@@ -577,8 +581,8 @@ The following implementation was added after the original audit:
 - Spring service manifest support now includes profiles, JVM arguments,
   environment variables, health URLs, and log files.
 - A manifest-based service process registry provides per-service start, stop,
-  restart, terminal, profile, and log operations. Health checks are one-shot
-  `curl` probes on service start and dashboard open/refresh, not a polling loop.
+  restart, terminal, profile, and log operations. Health checks use `curl`
+  probes with periodic monitoring and configurable intervals/timeouts.
 - Java test commands now run Maven/Gradle test goals and read Surefire,
   Failsafe, or Gradle XML report summaries.
 - Test/DAP status reports JDTLS attachment and active DAP sessions.
@@ -597,12 +601,20 @@ The following implementation was added after the original audit:
 - A follow-up check found and fixed an integration defect that had nested the
   per-service restart/profile/log functions inside the stop handler. These
   functions are now exported at module scope.
+- `dependsOn` now drives topological startup. Dependents wait for configured
+  health URLs; unknown services and dependency cycles block startup. Stop-all
+  uses reverse dependency order, and stopping a dependency individually is
+  blocked while an active dependent still relies on it.
+- Health URLs are polled periodically while managed services run. The interval
+  and startup timeout are configurable per service and default to five and
+  sixty seconds respectively.
 
 These additions are implementation evidence, not proof of successful runtime
 execution. Real Spring processes, JUnit runs, DAP sessions, Docker, and
-Compose still require environment-specific verification. The JSON manifest's
-`dependsOn` field is parsed but has no startup ordering behavior. Test execution
-opens a build terminal; result data comes from generated Maven/Gradle XML
+Compose still require environment-specific verification. Services without a
+health URL are treated as ready once their process is running. A startup health
+timeout leaves already-started services running. Test execution opens a build
+terminal; result data comes from generated Maven/Gradle XML
 reports, without live test discovery or per-test rerun controls. Docker
 infrastructure recognition is heuristic, and the dashboard does not expose
 container health directly.
@@ -613,9 +625,10 @@ container health directly.
 | --- | --- | --- | --- |
 | JDTLS status and restart | PARTIALLY IMPLEMENTED | `lua/config/java/jdtls.lua`, `JavaJdtlsStatus`, `JavaJdtlsRestart` | Requires runtime verification against nvim-jdtls; restart reattaches the existing Java buffers only |
 | Maven/Gradle executable resolution | PARTIALLY IMPLEMENTED | `lua/config/java/utils.lua`, Maven/Gradle/test/service modules | Clear missing-command errors are implemented; build failures are not parsed from terminal output |
-| Per-service start/stop/restart and terminal/log controls | PARTIALLY IMPLEMENTED | `lua/config/java/services.lua`, `lua/config/java/commands.lua` | No dependency ordering; process termination is delayed interrupt/force-stop; no runtime app test in this update |
+| Per-service start/stop/restart and terminal/log controls | PARTIALLY IMPLEMENTED | `lua/config/java/services.lua`, `lua/config/java/commands.lua` | Dependency ordering exists; process termination uses interrupt then force-stop; no runtime app test in this update |
+| Dependency-aware startup/shutdown | PARTIALLY IMPLEMENTED | `topological_order()`, `M.start()`, `M.stop_all()` in `services.lua` | Health gating requires `healthUrl`; no dependency graph UI or external infrastructure dependency support |
 | Spring profile/environment/JVM options | PARTIALLY IMPLEMENTED | Service manifest fields and start command in `services.lua` | Manifest is not a secrets store; profile changes restart the process; shell/runtime behavior needs project testing |
-| Health checks | PARTIALLY IMPLEMENTED | `M.refresh_health()` in `services.lua` | One-shot probe; no repeated polling, thresholds, or health dashboard |
+| Health checks | PARTIALLY IMPLEMENTED | `probe_health()`, `start_health_monitor()` in `services.lua` | Periodic URL checks; no health history, thresholds, or alerting |
 | Maven/Gradle test run and reports | PARTIALLY IMPLEMENTED | `lua/config/java/tests.lua` | Test output is build-terminal based; report summary is not a live test explorer |
 | JDTLS/DAP status | PARTIALLY IMPLEMENTED | `tests.lua` `M.status()` | Reports current attached client/session only; does not configure or prove a working launch |
 | Docker Compose actions | PARTIALLY IMPLEMENTED | `lua/config/java/infrastructure.lua` | Explicit CLI actions; no container management beyond Compose, no verified execution |
@@ -637,17 +650,17 @@ Java and JDTLS | 20% | 15/20
 Code generation and refactoring | 10% | 6/10
 Maven, Gradle and Spring Boot | 15% | 11/15
 Debugging and testing | 10% | 6/10
-Microservices | 20% | 8/20
+Microservices | 20% | 11/20
 Docker and infrastructure | 5% | 3/5
 Dashboard and UX | 5% | 2/5
 Compatibility and documentation | 5% | 3/5
-| **Follow-up estimated implementation coverage** | **100%** | **62/100** |
+| **Follow-up estimated implementation coverage** | **100%** | **65/100** |
 
 The original **47/100** score reflects the repository before the added
 microservices, test/DAP status, and Compose workflows. The follow-up estimate
-is **62/100** because implemented command and module coverage increased; it
-remains provisional and does not imply runtime verification or production
-readiness. Documentation-only features receive no full credit.
+is **65/100** after adding dependency-aware service startup and periodic health
+checks; it remains provisional and does not imply runtime verification or
+production readiness. Documentation-only features receive no full credit.
 
 ### Strengths
 
@@ -667,7 +680,7 @@ readiness. Documentation-only features receive no full credit.
 - runtime verification is incomplete,
 - build failures are not parsed into structured results,
 - JDTLS restart now exists but remains unverified against a running server,
-- process management lacks dependency ordering and continuous health checks,
+- process management lacks external dependency modeling, health history, and alert thresholds,
 - project/runtime automation is limited,
 - no full container manager or unified IDE dashboard,
 - documentation has more confidence than runtime evidence for a few areas.
@@ -675,8 +688,8 @@ readiness. Documentation-only features receive no full credit.
 ## Terminal Summary
 
 - **Original pre-implementation baseline: 47/100**
-- **Follow-up estimated score: 62/100**
-- **Microservices readiness: 8/20 (partial; no dependency orchestration or continuous health monitoring)**
+- **Follow-up estimated score: 65/100**
+- **Microservices readiness: 11/20 (partial; basic ordering and periodic health checks are implemented)**
 - **New workflow statuses:** service lifecycle — PARTIALLY IMPLEMENTED; test/report integration — PARTIALLY IMPLEMENTED; Compose controls — PARTIALLY IMPLEMENTED.
 
 ### Next actions
@@ -684,5 +697,5 @@ readiness. Documentation-only features receive no full credit.
 1. Verify JDTLS restart/re-attachment and Java runtime status against a real project.
 2. Verify JUnit, DAP, Spring run/debug, service lifecycle, and Compose commands end to end.
 3. Add structured build output/failure parsing.
-4. Implement `dependsOn` startup ordering, wait-for-health, and periodic health polling.
-5. Add Compose service health display and runtime service dependency visualization.
+4. Add dependency graph visualization and support external infrastructure dependencies.
+5. Add health history/alert thresholds and Compose container health display.
