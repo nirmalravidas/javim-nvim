@@ -150,6 +150,35 @@ Mason packages, Lazy plugins, JDTLS workspaces, and IDE logs are stored under
 these paths. Java projects remain wherever you keep your projects; the IDE
 does not move them.
 
+## Uninstallation
+
+Close any Neovim sessions started with this profile. If you added the optional
+`jvim` alias or function, remove it from your shell startup file (`~/.bashrc`,
+`~/.zshrc`, `~/.config/fish/config.fish`, or the file you added it to), then
+start a new shell.
+
+To completely remove the profile and its downloaded plugins, Mason packages,
+JDTLS installation/workspaces, logs, and caches, first back up any personal
+changes inside the configuration directory. Then remove these profile-specific
+directories:
+
+```sh
+rm -rf \
+  ~/.config/java-development-nvim \
+  ~/.local/share/java-development-nvim \
+  ~/.local/state/java-development-nvim \
+  ~/.cache/java-development-nvim
+```
+
+These commands target only the isolated `java-development-nvim` profile
+directories. If you use custom `XDG_CONFIG_HOME`, `XDG_DATA_HOME`,
+`XDG_STATE_HOME`, or `XDG_CACHE_HOME` values, remove the corresponding
+`java-development-nvim` directory under each of those roots instead.
+
+This does not delete your Java projects or uninstall system-wide tools such as
+Neovim, Java, Git, Maven, Gradle, or Docker. Remove those separately with your
+system's package manager only if you no longer use them.
+
 ## Requirements and installed tools
 
 The setup uses Neovim, a JDK, and either Maven or Gradle for a project. Maven
