@@ -718,6 +718,8 @@ extension and a recognized test in the project.
   wrapper selection, project-root lookup, and long-running terminal launch.
 - `lua/plugins/java.lua`, `java-dap.lua`, and `astrolsp.lua`: Java LSP/DAP
   plugins and prevention of competing automatic JDTLS startup.
+- `lua/plugins/autopairs.lua`: loads automatic bracket and quote pairing when
+  entering insert mode.
 - `lua/plugins/mason.lua`, `neo-tree.lua`, `none-ls.lua`, and
   `treesitter.lua`: installed tools, folder-targeted file creation,
   formatting, and language parsers.
