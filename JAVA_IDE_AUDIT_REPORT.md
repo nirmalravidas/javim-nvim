@@ -150,7 +150,7 @@ Limitations include:
 - Unicode identifier validation is simplistic.
 - Concurrent duplicate creation is protected only by exclusive file open, not by transaction or pre-write locking.
 
-The code-generation commands are title-based JDTLS code-action filters. They are meaningful integrations but do not prove a command works for every JDTLS version/context. Extract variable, method, and constant call JDTLS APIs directly. Logger generation is absent.
+The code-generation commands are title-based JDTLS code-action filters. They are meaningful integrations but do not prove a command works for every JDTLS version/context. Extract variable, method, and constant call JDTLS APIs directly. The original audit found logger generation absent; it is now partially implemented as a context-dependent JDTLS action filter, as noted in the post-audit update.
 
 ## 7. Maven and Gradle Audit
 
@@ -614,20 +614,35 @@ The following implementation was added after the original audit:
   source diagnostics open quickfix automatically. `JavaBuildOutput` reopens
   the latest log. Spring Boot's long-running `spring-boot:run`/`bootRun` paths
   remain on ToggleTerm to preserve process tracking and stop controls.
+- `JavaTestExplorer` reads the latest Surefire/Failsafe or Gradle XML reports,
+  displays test outcomes, and reruns a selected method or class. A workspace
+  test command runs each manifest service's test goal sequentially and stops
+  after a failure. This is report-backed rather than live JDTLS test discovery.
+- `JavaDashboard` combines JDTLS/DAP, build/test reports, microservice state,
+  health history, declared dependency/communication edges, and Docker Compose
+  container status. Compose `ps --format json` output is parsed when supported.
+- Microservice manifests can declare TCP/HTTP external dependencies, optional
+  port checks, health failure thresholds, gateway/communication metadata, and a
+  remote Java debug port. Health transitions are kept in-memory and unhealthy
+  transitions alert; DAP attach remains one service/session at a time.
+- `JavaGenerateLogger` now filters the JDTLS code-action list for logger actions.
 
 These additions are implementation evidence, not proof of complete runtime
 execution. A temporary offline Maven compiler-error fixture verified captured
 output, exit status, and quickfix diagnostics; controlled Maven and Gradle
 output also exercised both diagnostic formats. No Gradle executable is
-available here, so real Gradle project behavior remains unverified. Real Spring
-processes, JUnit runs, DAP sessions, Docker, and Compose still require
-environment-specific verification. Services without a
-health URL are treated as ready once their process is running. A startup health
-timeout leaves already-started services running. Test execution uses the build
-output/diagnostic runner; result data comes from generated Maven/Gradle XML
-reports, without live test discovery or per-test rerun controls. Docker
-infrastructure recognition is heuristic, and the dashboard does not expose
-container health directly.
+available here, so real Gradle project behavior remains unverified. Test
+explorer parsing, targeted selectors, sequential service test orchestration,
+dashboard rendering, Compose JSON parsing, external TCP readiness, port
+conflict detection, health thresholds, and DAP attach configuration were
+checked with temporary fixtures or mocks. No services or containers were
+started for those checks. Real Spring processes, JUnit runs, DAP sessions,
+Docker, and Compose still require environment-specific verification. Services
+without a health URL are treated as ready once their process is running. A
+startup health timeout leaves already-started services running. Registry
+metadata is displayed but there is no live Eureka/Consul discovery; health
+history is in-memory only, Compose file detection remains heuristic, and the
+test explorer is not live JDTLS discovery.
 
 ### Current status of additions
 
@@ -636,13 +651,16 @@ container health directly.
 | JDTLS status and restart | PARTIALLY IMPLEMENTED | `lua/config/java/jdtls.lua`, `JavaJdtlsStatus`, `JavaJdtlsRestart` | Requires runtime verification against nvim-jdtls; restart reattaches the existing Java buffers only |
 | Maven/Gradle build execution | PARTIALLY IMPLEMENTED | `lua/config/java/build.lua`, Maven/Gradle/test modules | Common Java compiler diagnostics populate quickfix; other plugin/dependency errors remain in captured output |
 | Per-service start/stop/restart and terminal/log controls | PARTIALLY IMPLEMENTED | `lua/config/java/services.lua`, `lua/config/java/commands.lua` | Dependency ordering exists; process termination uses interrupt then force-stop; no runtime app test in this update |
-| Dependency-aware startup/shutdown | PARTIALLY IMPLEMENTED | `topological_order()`, `M.start()`, `M.stop_all()` in `services.lua` | Health gating requires `healthUrl`; no dependency graph UI or external infrastructure dependency support |
+| Dependency-aware startup/shutdown | PARTIALLY IMPLEMENTED | `topological_order()`, external dependency probes, `M.start()`, `M.stop_all()` in `services.lua` | External checks support TCP endpoints or HTTP URLs; no provider-backed infrastructure lifecycle |
 | Spring profile/environment/JVM options | PARTIALLY IMPLEMENTED | Service manifest fields and start command in `services.lua` | Manifest is not a secrets store; profile changes restart the process; shell/runtime behavior needs project testing |
-| Health checks | PARTIALLY IMPLEMENTED | `probe_health()`, `start_health_monitor()` in `services.lua` | Periodic URL checks; no health history, thresholds, or alerting |
-| Maven/Gradle test run and reports | PARTIALLY IMPLEMENTED | `lua/config/java/tests.lua` | Test output is build-terminal based; report summary is not a live test explorer |
+| Health checks and history | PARTIALLY IMPLEMENTED | `probe_health()`, `healthFailureThreshold`, `M.status_snapshot()` in `services.lua` | History is in-memory; URL health checks need curl; port checks are Linux `/proc` based and best-effort |
+| Maven/Gradle test explorer | PARTIALLY IMPLEMENTED | `JavaTestExplorer`, XML report parser and targeted selectors in `tests.lua` | Reads generated XML; no live discovery, test watch mode, or IDE-native per-test debug |
+| Multi-service test execution | PARTIALLY IMPLEMENTED | `JavaMicroservicesTestAll`, sequential runner in `tests.lua` | Sequential build goals only; no service startup/teardown fixture orchestration |
 | JDTLS/DAP status | PARTIALLY IMPLEMENTED | `tests.lua` `M.status()` | Reports current attached client/session only; does not configure or prove a working launch |
-| Docker Compose actions | PARTIALLY IMPLEMENTED | `lua/config/java/infrastructure.lua` | Explicit CLI actions; no container management beyond Compose, no verified execution |
-| Infrastructure service detection | PARTIALLY IMPLEMENTED | Compose text scan in `infrastructure.lua` | Heuristic text matching, not parsed Compose semantics or runtime health |
+| Remote microservice debug attach | PARTIALLY IMPLEMENTED | `JavaMicroservicesDebug`, manifest `debugHost`/`debugPort` | Requires user-configured JDWP on each service; one active DAP session; no coordinated multi-session debugging |
+| Workspace dashboard and graph | PARTIALLY IMPLEMENTED | `lua/config/java/dashboard.lua`, service manifest metadata | Declared edges only; no source-code call analysis or live registry discovery |
+| Docker Compose status | PARTIALLY IMPLEMENTED | `infrastructure.lua` `status_snapshot()` and dashboard | Runtime JSON format is CLI-version dependent; Compose file detection remains heuristic |
+| Logger generation | PARTIALLY IMPLEMENTED | `JavaGenerateLogger`, `lua/config/java/codegen.lua` | JDTLS action is context-dependent and not independently verified |
 | Audit documentation | FULLY IMPLEMENTED | This post-audit update and README sections | The post-update score is provisional pending end-to-end testing |
 
 ## 19. Overall Project Assessment
@@ -657,20 +675,21 @@ Area | Weight | Evidence-adjusted score
 | --- | ---: | ---: |
 Core architecture | 10% | 8/10
 Java and JDTLS | 20% | 15/20
-Code generation and refactoring | 10% | 6/10
+Code generation and refactoring | 10% | 7/10
 Maven, Gradle and Spring Boot | 15% | 11/15
-Debugging and testing | 10% | 6/10
-Microservices | 20% | 11/20
-Docker and infrastructure | 5% | 3/5
-Dashboard and UX | 5% | 2/5
+Debugging and testing | 10% | 7/10
+Microservices | 20% | 12/20
+Docker and infrastructure | 5% | 4/5
+Dashboard and UX | 5% | 4/5
 Compatibility and documentation | 5% | 3/5
-| **Follow-up estimated implementation coverage** | **100%** | **65/100** |
+| **Follow-up estimated implementation coverage** | **100%** | **71/100** |
 
 The original **47/100** score reflects the repository before the added
 microservices, test/DAP status, and Compose workflows. The follow-up estimate
-is **65/100** after adding dependency-aware service startup and periodic health
-checks; it remains provisional and does not imply runtime verification or
-production readiness. Documentation-only features receive no full credit.
+is **71/100** after adding report-backed test selection, workspace status,
+external dependency checks, and Compose container status; it remains
+provisional and does not imply runtime verification or production readiness.
+Documentation-only features receive no full credit.
 
 ### Strengths
 
@@ -682,7 +701,8 @@ production readiness. Documentation-only features receive no full credit.
 - JDTLS code-action integration,
 - Maven/Gradle and Spring command structure,
 - manifest-based multi-service process controls,
-- test report/status and Compose lifecycle commands,
+- report-backed test selection and sequential workspace test runs,
+- microservice health alerts, remote attach configuration, and Compose status,
 - clear repository organization.
 
 ### Weaknesses
@@ -690,22 +710,23 @@ production readiness. Documentation-only features receive no full credit.
 - runtime verification is incomplete,
 - non-compiler build failures are not normalized into structured diagnostics,
 - JDTLS restart now exists but remains unverified against a running server,
-- process management lacks external dependency modeling, health history, and alert thresholds,
+- service discovery is metadata-only; no live Eureka/Consul provider or coordinated multi-service DAP sessions,
+- test discovery is report-backed rather than live, and workspace tests do not start/stop service fixtures,
 - project/runtime automation is limited,
-- no full container manager or unified IDE dashboard,
+- no full container manager, persistent health history, or source-derived call graph,
 - documentation has more confidence than runtime evidence for a few areas.
 
 ## Terminal Summary
 
 - **Original pre-implementation baseline: 47/100**
-- **Follow-up estimated score: 65/100**
-- **Microservices readiness: 11/20 (partial; basic ordering and periodic health checks are implemented)**
-- **New workflow statuses:** service lifecycle — PARTIALLY IMPLEMENTED; test/report integration — PARTIALLY IMPLEMENTED; Compose controls — PARTIALLY IMPLEMENTED.
+- **Follow-up estimated score: 71/100 (provisional; implementation coverage, not runtime readiness)**
+- **Microservices readiness: 12/20 (partial; dependency gates, external checks, port guard, and health alerts are implemented)**
+- **New workflow statuses:** test explorer and workspace runs — PARTIALLY IMPLEMENTED; dashboard/Compose status — PARTIALLY IMPLEMENTED; remote service attach — PARTIALLY IMPLEMENTED.
 
 ### Next actions
 
 1. Verify JDTLS restart/re-attachment and Java runtime status against a real project.
 2. Verify JUnit, DAP, Spring run/debug, service lifecycle, and Compose commands end to end.
 3. Verify compiler diagnostics and captured output against representative real Maven and Gradle projects.
-4. Add dependency graph visualization and support external infrastructure dependencies.
-5. Add health history/alert thresholds and Compose container health display.
+4. Add live Eureka/Consul discovery, source-derived service-call analysis, and multi-session distributed debugging.
+5. Add service fixture startup/teardown to workspace tests and persistent health-history storage.

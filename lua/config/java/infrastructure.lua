@@ -1,8 +1,8 @@
 local utils = require "config.java.utils"
 local M = {}
 
-local function compose_file()
-  local root = utils.project_root()
+local function compose_file(root)
+  root = root or utils.project_root()
   local candidates = {
     "compose.yaml",
     "compose.yml",
@@ -31,6 +31,67 @@ local function compose_prefix(root)
     return "docker-compose"
   end
   return nil
+end
+
+local function decode_compose_entries(output)
+  local entries = {}
+  local ok, decoded = pcall(vim.json.decode, output)
+  if ok and type(decoded) == "table" then
+    if decoded[1] then
+      entries = decoded
+    elseif decoded.Service or decoded.Name then
+      entries = { decoded }
+    end
+    return entries
+  end
+  for line in output:gmatch("[^\r\n]+") do
+    local line_ok, entry = pcall(vim.json.decode, line)
+    if line_ok and type(entry) == "table" then table.insert(entries, entry) end
+  end
+  return entries
+end
+
+local function compose_status(root, file, prefix)
+  if not file or not prefix then
+    return {
+      available = prefix ~= nil,
+      containers = {},
+    }
+  end
+
+  local command = prefix == "docker compose" and { "docker", "compose" } or { "docker-compose" }
+  vim.list_extend(command, { "-f", file, "ps", "--format", "json" })
+  local ok, process = pcall(vim.system, command, { cwd = root, text = true })
+  if not ok then return { available = true, containers = {}, error = tostring(process) } end
+
+  local result = process:wait(2000)
+  if not result then
+    process:kill(15)
+    result = process:wait(500)
+    if not result then
+      process:kill(9)
+      process:wait(500)
+    end
+    return { available = true, containers = {}, error = "Compose status query timed out." }
+  end
+  if result.code ~= 0 then
+    return {
+      available = true,
+      containers = {},
+      error = vim.trim(result.stderr or result.stdout or "Compose status query failed."),
+    }
+  end
+
+  local containers = {}
+  for _, entry in ipairs(decode_compose_entries(result.stdout or "")) do
+    table.insert(containers, {
+      name = entry.Name or entry.name or entry.Service or entry.service or "Unknown",
+      service = entry.Service or entry.service,
+      state = entry.State or entry.state or entry.Status or entry.status or "Unknown",
+      health = entry.Health or entry.health or "",
+    })
+  end
+  return { available = true, containers = containers }
 end
 
 local function run_terminal(command, title)
@@ -65,16 +126,37 @@ local function compose_command(action)
     .. " " .. action
 end
 
+function M.status_snapshot(root)
+  local root, file = compose_file(root)
+  local docker = docker_available()
+  local prefix = compose_prefix(root)
+  local compose = prefix ~= nil
+  local snapshot = {
+    root = root,
+    file = file,
+    docker_available = docker,
+    compose_available = compose,
+    containers = {},
+  }
+  if file and compose then
+    local status = compose_status(root, file, prefix)
+    snapshot.containers = status.containers
+    snapshot.error = status.error
+  end
+  return snapshot
+end
+
 function M.status()
-  local root, file = compose_file()
+  local snapshot = M.status_snapshot()
+  local root, file = snapshot.root, snapshot.file
   local lines = {
     "Docker Infrastructure Status",
     "Project: " .. root,
-    "Docker: " .. (docker_available() and "Available" or "Not available"),
+    "Docker: " .. (snapshot.docker_available and "Available" or "Not available"),
     "Compose file: " .. (file or "Not found"),
   }
   if file then
-    table.insert(lines, "Compose: " .. (compose_prefix(root) and "Available" or "Not available"))
+    table.insert(lines, "Compose: " .. (snapshot.compose_available and "Available" or "Not available"))
     local ok, contents = pcall(vim.fn.readfile, file)
     if ok then
       local text = table.concat(contents, "\n"):lower()
@@ -93,6 +175,11 @@ function M.status()
         table.insert(lines, "Detected infrastructure: " .. table.concat(infrastructure, ", "))
       end
     end
+  end
+  if snapshot.error then table.insert(lines, "Container status: " .. snapshot.error) end
+  for _, container in ipairs(snapshot.containers) do
+    local health = container.health ~= "" and (" (" .. container.health .. ")") or ""
+    table.insert(lines, string.format("%s: %s%s", container.service or container.name, container.state, health))
   end
   vim.notify(table.concat(lines, "\n"), vim.log.levels.INFO)
 end

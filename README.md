@@ -351,8 +351,11 @@ available actions depend on the class and cursor context.
 | `:JavaGenerateEqualsHashCode` | `<Leader>jGe` | Generate `equals` and `hashCode` |
 | `:JavaGenerateOverrides` | `<Leader>jGo` | Generate overrides/implementations |
 | `:JavaGenerateDelegates` | `<Leader>jGd` | Generate delegate methods |
+| `:JavaGenerateLogger` | `<Leader>jGl` | Browse JDTLS logger-generation action |
 
-There is no logger-generation command configured. Additional mappings:
+The logger command filters the JDTLS code-action menu; it is available only
+when JDTLS offers a logger action for the current class and project. Additional
+mappings:
 
 | Key | Action |
 | --- | --- |
@@ -424,6 +427,15 @@ also been smoke-tested independently. A temporary Spring Boot application was
 started, its HTTP endpoint was checked, and the controller stopped the process.
 A real Spring Boot debug launch has not been independently verified end to end.
 
+## Java workspace dashboard
+
+Use `:JavaDashboard` or `<Leader>jv` to open a project dashboard with current
+JDTLS/DAP status, latest build result, test report totals, microservice process
+and health state, and Docker Compose container status. Press `r` to refresh,
+`m` for the microservices controller, `t` for the test explorer, `c` for Compose
+status, `b` for latest build output, and `q` to close it. Compose status is
+read-only; it does not start containers.
+
 ## Microservices workspace controller
 
 The microservices controller manages multiple Spring Boot services in the
@@ -442,8 +454,16 @@ Example manifest:
       "name": "api-gateway",
       "path": "api-gateway",
       "build": "maven",
+      "role": "gateway",
+      "callsServices": ["orders"],
+      "port": 8080,
+      "debugPort": 5005,
       "healthUrl": "http://localhost:8080/actuator/health",
       "dependsOn": ["orders"],
+      "externalDependencies": [
+        { "name": "postgres", "host": "localhost", "port": 5432 },
+        { "name": "config-server", "healthUrl": "http://localhost:8888/actuator/health" }
+      ],
       "env": {
         "SPRING_PROFILES_ACTIVE": "local"
       }
@@ -454,7 +474,8 @@ Example manifest:
       "build": "gradle",
       "healthUrl": "http://localhost:8081/actuator/health",
       "healthInterval": 5,
-      "healthTimeout": 60
+      "healthTimeout": 60,
+      "healthFailureThreshold": 2
     }
   ]
 }
@@ -463,6 +484,21 @@ Example manifest:
 `root` is optional. Relative service paths are resolved from the workspace root,
 and `env` values are exported only for that service process. A custom `command`
 can replace the default Maven `spring-boot:run` or Gradle `bootRun` command.
+`externalDependencies` accepts TCP `host`/`port` checks or HTTP `healthUrl`
+checks and blocks service startup until they are reachable. `healthTimeout`
+and `healthInterval` control the wait; `healthFailureThreshold` controls how
+many consecutive failed health checks mark a running service unhealthy and
+trigger an alert. `port` enables a Linux listening-port conflict check before
+launch; it only checks ports explicitly declared in the manifest and cannot
+eliminate races with other processes.
+
+`role`, `callsServices`, and `discovery`/`registry` are shown in the workspace
+dashboard and its declared dependency/communication graph. They are manifest
+metadata, not automatic Eureka/Consul registration or source-code discovery.
+`debugPort` enables an nvim-dap attach configuration at `debugHost` (default
+`127.0.0.1`). The service itself must be launched with a Java JDWP agent on
+that port; only one DAP session is active at a time. Do not expose debug ports
+to untrusted networks.
 
 | Command | Operation |
 | --- | --- |
@@ -491,6 +527,7 @@ Inside the dashboard:
 - `t` hides or shows the selected service terminal.
 - `u` refreshes the dashboard.
 - `R` reloads the manifest.
+- `d` attaches the Java debugger to the selected service if it has `debugPort`.
 - `q` or `<Esc>` closes the dashboard.
 
 `dependsOn` lists service names that must start before the service. Start-all
@@ -508,6 +545,8 @@ individually while an active dependent still needs it. Stopping sends an
 interrupt and force-stops the terminal job if it does not exit within about
 1.5 seconds. `curl` is required for URL checks; when it is unavailable the
 health check reports an error and does not start downstream services.
+External dependency TCP checks use Neovim's libuv socket support. HTTP
+dependency and service health checks require `curl`.
 
 ## Spring service lifecycle and logs
 
@@ -544,20 +583,31 @@ Additional lifecycle commands:
 | --- | --- |
 | `:JavaMicroservicesRestart [name]` | Restart one service |
 | `:JavaMicroservicesLogs [name]` | Open one service log |
+| `:JavaMicroservicesTestAll` | Run service tests sequentially |
+| `:JavaMicroservicesDebug [name]` | Attach DAP to a configured service |
 
 ## Java tests and DAP status
 
 `:JavaTestRunAll` runs `test` in the current Maven or Gradle project using the
 captured build output and diagnostic quickfix integration. `:JavaTestResults`
 reads Maven Surefire/Failsafe or Gradle XML reports and shows a summary.
-`:JavaTestStatus` reports JDTLS attachment, current DAP session state, build
-system, and test runner status.
+`:JavaTestExplorer` browses cases in the latest XML reports: press `<Enter>` to
+rerun a selected method, `c` to rerun its class, `a` to run all tests, and `r`
+to reload reports. `:JavaTestStatus` reports JDTLS attachment, current DAP
+session state, build system, and test runner status. `:JavaMicroservicesTestAll`
+runs each manifest service's Maven/Gradle `test` goal sequentially and stops
+the sequence on the first failure.
+
+The explorer is report-backed rather than live JDTLS test discovery; run tests
+once before opening it. Rerunning a parameterized or otherwise non-identifier
+test name falls back to rerunning the whole class.
 
 The existing JDTLS test commands remain:
 
 - `<Leader>jtC` — run/debug the current test class
 - `<Leader>jtM` — run/debug the nearest test method
 - `<Leader>jtA` — run all project tests
+- `<Leader>jtE` — open the report-backed test explorer
 - `<Leader>jtR` — open test reports
 - `<Leader>jtS` — show test/DAP status
 
@@ -626,7 +676,10 @@ extension and a recognized test in the project.
 - `lua/config/java/services.lua`: microservices manifest discovery, per-service
   processes, profiles, health checks, and logs.
 - `lua/config/java/tests.lua`: Maven/Gradle test execution, XML report summary,
-  and JDTLS/DAP status.
+  report-backed test explorer, targeted and workspace test runs, and JDTLS/DAP
+  status.
+- `lua/config/java/dashboard.lua`: unified JDTLS, test, build, microservice,
+  health-history, and Compose container status.
 - `lua/config/java/build.lua`: asynchronous build/test output capture, Java
   compiler diagnostic parsing, and quickfix integration.
 - `lua/config/java/infrastructure.lua`: Docker/Compose availability and
@@ -685,6 +738,11 @@ Verified so far:
   an isolated offline Maven fixture. Controlled output also tested the Gradle
   diagnostic format; a Gradle executable is not available here, so a real
   Gradle project build was not tested.
+- The report-backed test explorer, method/class selectors, sequential
+  microservice test runner, dashboard snapshots, Compose JSON parsing, external
+  TCP dependency gate, configured-port conflict check, health alert threshold,
+  and DAP attach configuration were tested with temporary fixtures or mocks.
+  No application or container was started for these checks.
 
 Not yet independently verified end to end:
 

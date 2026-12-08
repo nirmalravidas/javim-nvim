@@ -8,6 +8,7 @@ local services = require "config.java.services"
 local tests = require "config.java.tests"
 local infrastructure = require "config.java.infrastructure"
 local jdtls = require "config.java.jdtls"
+local dashboard = require "config.java.dashboard"
 
 vim.api.nvim_create_user_command("JavaCodeAction", codegen.all, {
   desc = "Show Java code actions",
@@ -30,6 +31,9 @@ vim.api.nvim_create_user_command("JavaGenerateOverrides", codegen.overrides, {
 vim.api.nvim_create_user_command("JavaGenerateDelegates", codegen.delegates, {
   desc = "Generate Java delegate methods",
 })
+vim.api.nvim_create_user_command("JavaGenerateLogger", codegen.logger, {
+  desc = "Generate a logger field using JDTLS code actions",
+})
 
 vim.api.nvim_create_user_command("JavaCreate", function(opts) java_files.create_interactive(opts.args) end, {
   nargs = "?",
@@ -46,6 +50,9 @@ vim.api.nvim_create_user_command("JavaJdtlsStatus", function()
   jdtls.status(vim.api.nvim_get_current_buf())
 end, {
   desc = "Show JDTLS status for the current buffer",
+})
+vim.api.nvim_create_user_command("JavaDashboard", dashboard.open, {
+  desc = "Open the Java workspace dashboard",
 })
 
 vim.api.nvim_create_user_command("JavaMavenClean", function() maven.run "clean" end, {})
@@ -85,6 +92,16 @@ vim.api.nvim_create_user_command("JavaMicroservicesStopAll", services.stop_all, 
 })
 vim.api.nvim_create_user_command("JavaMicroservicesRestartAll", services.restart_all, {
   desc = "Restart all registered microservices",
+})
+vim.api.nvim_create_user_command("JavaMicroservicesTestAll", tests.run_workspace, {
+  desc = "Run tests sequentially for all Maven/Gradle microservices",
+})
+vim.api.nvim_create_user_command("JavaMicroservicesDebug", function(opts)
+  services.debug(opts.args)
+end, {
+  nargs = "?",
+  complete = services.complete,
+  desc = "Attach the Java debugger to a configured service",
 })
 vim.api.nvim_create_user_command("JavaMicroservicesStart", function(opts)
   services.start(opts.args)
@@ -130,6 +147,9 @@ vim.api.nvim_create_user_command("JavaTestStatus", tests.status, {
 })
 vim.api.nvim_create_user_command("JavaTestRunAll", tests.run_all, {
   desc = "Run all project tests",
+})
+vim.api.nvim_create_user_command("JavaTestExplorer", tests.open_explorer, {
+  desc = "Browse test results and rerun selected tests",
 })
 
 vim.api.nvim_create_user_command("JavaDockerStatus", infrastructure.status, {

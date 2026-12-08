@@ -6,6 +6,8 @@ local manifest_path
 local services = {}
 local process_by_name = {}
 local health_by_name = {}
+local health_history = {}
+local health_failures_by_name = {}
 local health_monitoring = {}
 local profile_by_name = {}
 local log_by_name = {}
@@ -86,8 +88,11 @@ local function resolve_service(service)
   local name = tostring(service.name or "")
   local path = service.path
   local depends_on = service.dependsOn or service.depends_on or {}
+  local calls_services = service.callsServices or service.calls_services or {}
   if type(depends_on) == "string" then depends_on = { depends_on } end
   if type(depends_on) ~= "table" then depends_on = {} end
+  if type(calls_services) == "string" then calls_services = { calls_services } end
+  if type(calls_services) ~= "table" then calls_services = {} end
   if not path or path == "" then path = name end
   if not path:match("^/") then
     path = workspace_root .. "/" .. path
@@ -103,14 +108,23 @@ local function resolve_service(service)
     profiles = service.profiles or {},
     jvm_args = service.jvmArgs or service.jvm_args or {},
     log_file = service.logFile or service.log_file,
+    port = tonumber(service.port),
+    port_configured = service.port ~= nil,
+    debug_host = tostring(service.debugHost or service.debug_host or "127.0.0.1"),
+    debug_port = tonumber(service.debugPort or service.debug_port),
+    role = tostring(service.role or (service.gateway and "gateway") or "service"),
+    calls_services = calls_services,
+    discovery = service.discovery or service.registry,
     depends_on = depends_on,
+    external_dependencies = service.externalDependencies or service.external_dependencies or {},
     health_interval = math.max(1, tonumber(service.healthInterval or service.health_interval) or 5),
     health_timeout = math.max(1, tonumber(service.healthTimeout or service.health_timeout) or 60),
+    health_failure_threshold = math.max(1, math.floor(tonumber(service.healthFailureThreshold or service.health_failure_threshold) or 1)),
   }
 end
 
-local function load_manifest()
-  workspace_root = normalized_root(utils.project_root())
+local function load_manifest(root)
+  workspace_root = normalized_root(root or utils.project_root())
   manifest_path = find_manifest(workspace_root)
   services = {}
 
@@ -230,6 +244,22 @@ local function environment_prefix(env)
   return "env " .. table.concat(parts, " ") .. " "
 end
 
+local function port_is_listening(port)
+  local examined = false
+  for _, path in ipairs { "/proc/net/tcp", "/proc/net/tcp6" } do
+    local ok, lines = pcall(vim.fn.readfile, path)
+    if ok then
+      examined = true
+      for _, line in ipairs(lines) do
+        local local_port, state = line:match("^%s*%d+:%s*%x+:(%x+)%s+%x+:%x+%s+(%x+)")
+        if local_port and tonumber(local_port, 16) == port and state == "0A" then return true end
+      end
+    end
+  end
+  if examined then return false end
+  return nil, "Linux TCP socket state is unavailable"
+end
+
 local function default_command(service)
   if service.build == "maven" then
     local executable, err = utils.find_executable(service.path, "mvnw", "mvn")
@@ -253,6 +283,8 @@ function M.reload()
   end
   load_manifest()
   health_by_name = {}
+  health_history = {}
+  health_failures_by_name = {}
   vim.notify(
     (#services > 0 and ("Loaded " .. #services .. " microservice(s).") or "No microservices detected."),
     vim.log.levels.INFO
@@ -261,6 +293,18 @@ function M.reload()
 end
 
 local function launch_service(service)
+  if service.port_configured then
+    if not service.port or service.port < 1 or service.port > 65535 or service.port % 1 ~= 0 then
+      vim.notify("Invalid configured port for '" .. service.name .. "'.", vim.log.levels.ERROR)
+      return nil
+    end
+    local in_use, check_error = port_is_listening(service.port)
+    if in_use then
+      vim.notify("Configured port " .. service.port .. " is already in use for '" .. service.name .. "'.", vim.log.levels.ERROR)
+      return nil
+    end
+    if in_use == nil then vim.notify("Port conflict check skipped: " .. check_error .. ".", vim.log.levels.WARN) end
+  end
   if vim.fn.isdirectory(service.path) ~= 1 then
     vim.notify("Microservice path does not exist: " .. service.path, vim.log.levels.ERROR)
     return nil
@@ -320,6 +364,7 @@ local function launch_service(service)
   terminal:toggle()
   process_by_name[service.name] = terminal
   health_by_name[service.name] = "Starting"
+  health_failures_by_name[service.name] = 0
 
   local name_buffer = terminal.bufnr
   for _, mode in ipairs { "n", "t" } do
@@ -334,14 +379,26 @@ local function launch_service(service)
 end
 
 local function render_health_status()
-  if not panel_buf or not vim.api.nvim_buf_is_valid(panel_buf) then return end
   local lines = {}
   for _, service in ipairs(services) do
     local running = active_process(service.name)
     local status = health_by_name[service.name] or (running and "Running" or "Stopped")
+    if status ~= "Checking" and status ~= "Starting" then
+      local history = health_history[service.name] or {}
+      local previous = history[#history]
+      if not previous or previous.status ~= status then
+        history[#history + 1] = { status = status, timestamp = os.time() }
+        if #history > 50 then table.remove(history, 1) end
+        health_history[service.name] = history
+        if previous and previous.status ~= "Unhealthy" and status == "Unhealthy" then
+          vim.notify("Microservice '" .. service.name .. "' became unhealthy.", vim.log.levels.WARN)
+        end
+      end
+    end
     table.insert(lines, string.format("%-24s %-10s %s", service.name, status, service.path))
   end
   if #lines == 0 then table.insert(lines, "No Spring services detected") end
+  if not panel_buf or not vim.api.nvim_buf_is_valid(panel_buf) then return end
   vim.bo[panel_buf].modifiable = true
   vim.api.nvim_buf_set_lines(panel_buf, 7, -1, false, lines)
   vim.bo[panel_buf].modifiable = false
@@ -382,7 +439,13 @@ local function probe_health(service, callback)
         return
       end
       local healthy = result.code == 0
-      health_by_name[service.name] = healthy and "Healthy" or "Unhealthy"
+      if healthy then
+        health_failures_by_name[service.name] = 0
+      else
+        health_failures_by_name[service.name] = (health_failures_by_name[service.name] or 0) + 1
+      end
+      health_by_name[service.name] = healthy and "Healthy"
+        or (health_failures_by_name[service.name] >= service.health_failure_threshold and "Unhealthy" or "Degraded")
       render_health_status()
       callback(healthy)
     end)
@@ -428,6 +491,115 @@ local function wait_for_ready(service, deadline, callback)
   end)
 end
 
+local function probe_external_dependency(dependency, callback)
+  if type(dependency) ~= "table" then
+    callback(false, "external dependency entries must be objects", true)
+    return
+  end
+  if dependency.healthUrl or dependency.health_url then
+    if vim.fn.executable("curl") ~= 1 then
+      callback(false, "curl is required for external dependency health URLs", true)
+      return
+    end
+    local url = dependency.healthUrl or dependency.health_url
+    local ok, process = pcall(vim.system, {
+      "curl",
+      "--fail",
+      "--silent",
+      "--show-error",
+      "--max-time",
+      "2",
+      url,
+    }, { text = true }, vim.schedule_wrap(function(result)
+      callback(result.code == 0, vim.trim(result.stderr or ""), false)
+    end))
+    if not ok then callback(false, tostring(process), true) end
+    return
+  end
+
+  local host = dependency.host
+  local port = tonumber(dependency.port)
+  if type(host) ~= "string" or host == "" or not port or port < 1 or port > 65535 or port % 1 ~= 0 then
+    callback(false, "external dependency requires a healthUrl or valid host and port", true)
+    return
+  end
+
+  local socket = vim.uv.new_tcp()
+  local timer = vim.uv.new_timer()
+  if not socket or not timer then
+    if socket then socket:close() end
+    if timer then timer:close() end
+    callback(false, "could not create a TCP health probe", true)
+    return
+  end
+  local completed = false
+  local function finish(healthy, err, fatal)
+    if completed then return end
+    completed = true
+    if not timer:is_closing() then
+      timer:stop()
+      timer:close()
+    end
+    if not socket:is_closing() then socket:close() end
+    vim.schedule_wrap(function() callback(healthy, err, fatal) end)()
+  end
+  timer:start(2000, 0, function() finish(false, "TCP health probe timed out", false) end)
+  local ok, err = pcall(socket.connect, socket, host, port, function(connect_error)
+    if connect_error then finish(false, tostring(connect_error), false) else finish(true) end
+  end)
+  if not ok then finish(false, tostring(err), true) end
+end
+
+local function wait_for_external_dependencies(service, startup_token, callback)
+  local dependencies = service.external_dependencies
+  if type(dependencies) ~= "table" then
+    vim.notify("externalDependencies must be an array for service '" .. service.name .. "'.", vim.log.levels.ERROR)
+    callback(false)
+    return
+  end
+  if #dependencies == 0 then
+    callback(true)
+    return
+  end
+
+  local deadline = vim.uv.now() + service.health_timeout * 1000
+  local function check(index)
+    if starting[service.name] ~= startup_token then
+      callback(false)
+      return
+    end
+    local dependency = dependencies[index]
+    if not dependency then
+      callback(true)
+      return
+    end
+    probe_external_dependency(dependency, function(healthy, probe_error, fatal)
+      if starting[service.name] ~= startup_token then
+        callback(false)
+      elseif healthy then
+        check(index + 1)
+      elseif fatal then
+        local name = type(dependency) == "table" and dependency.name or nil
+        vim.notify(
+          "Cannot check external dependency '" .. tostring(name or service.name) .. "': " .. tostring(probe_error),
+          vim.log.levels.ERROR
+        )
+        callback(false)
+      elseif vim.uv.now() >= deadline then
+        local name = type(dependency) == "table" and dependency.name or nil
+        vim.notify(
+          "Timed out waiting for external dependency '" .. tostring(name or service.name) .. "'.",
+          vim.log.levels.ERROR
+        )
+        callback(false)
+      else
+        vim.defer_fn(function() check(index) end, service.health_interval * 1000)
+      end
+    end)
+  end
+  check(1)
+end
+
 local function start_health_monitor(service)
   if not service.health_url or health_monitoring[service.name] then return end
   if vim.fn.executable("curl") ~= 1 then return end
@@ -460,13 +632,14 @@ local function start_sequence(order, callback)
       return false
     end
   end
+  local startup_token = {}
   for _, service in ipairs(order) do
-    starting[service.name] = true
+    starting[service.name] = startup_token
   end
 
   local function finish(success, failed_service)
     for _, service in ipairs(order) do
-      starting[service.name] = nil
+      if starting[service.name] == startup_token then starting[service.name] = nil end
       if active_process(service.name) then start_health_monitor(service) end
     end
     if success then
@@ -485,24 +658,44 @@ local function start_sequence(order, callback)
     end
     if active_process(service.name) then
       wait_for_ready(service, vim.uv.now() + service.health_timeout * 1000, function(ready)
-        if ready then start_at(index + 1) else finish(false, service) end
+        if starting[service.name] ~= startup_token then
+          finish(false)
+        elseif ready then
+          start_at(index + 1)
+        else
+          finish(false, service)
+        end
       end)
       return
     end
 
-    local terminal = launch_service(service)
-    if not terminal then
-      finish(false, service)
-      return
-    end
-    if not service.health_url then
-      health_by_name[service.name] = "Running"
-      render_health_status()
-      start_at(index + 1)
-      return
-    end
-    wait_for_ready(service, vim.uv.now() + service.health_timeout * 1000, function(ready)
-      if ready then start_at(index + 1) else finish(false, service) end
+    wait_for_external_dependencies(service, startup_token, function(ready)
+      if starting[service.name] ~= startup_token then
+        finish(false)
+      elseif not ready then
+        finish(false, service)
+      else
+        local terminal = launch_service(service)
+        if not terminal then
+          finish(false, service)
+          return
+        end
+        if not service.health_url then
+          health_by_name[service.name] = "Running"
+          render_health_status()
+          start_at(index + 1)
+          return
+        end
+        wait_for_ready(service, vim.uv.now() + service.health_timeout * 1000, function(service_ready)
+          if starting[service.name] ~= startup_token then
+            finish(false)
+          elseif service_ready then
+            start_at(index + 1)
+          else
+            finish(false, service)
+          end
+        end)
+      end
     end)
   end
 
@@ -618,6 +811,8 @@ function M.stop(name, callback)
       return false
     end
   end
+
+  starting[service.name] = nil
   stop_process(service, callback or function() end)
   return true
 end
@@ -670,6 +865,42 @@ function M.open_logs(name)
   vim.cmd.edit(vim.fn.fnameescape(log_file))
 end
 
+function M.debug(name)
+  if #services == 0 then load_manifest() end
+  local service = find_service(name)
+  if not service then
+    vim.notify(name and ("Unknown microservice: " .. name) or "Select a service name.", vim.log.levels.WARN)
+    return false
+  end
+  if not service.debug_port or service.debug_port < 1 or service.debug_port > 65535 or service.debug_port % 1 ~= 0 then
+    vim.notify("No valid debugPort is configured for '" .. service.name .. "'.", vim.log.levels.ERROR)
+    return false
+  end
+  if service.debug_host == "" then
+    vim.notify("No valid debugHost is configured for '" .. service.name .. "'.", vim.log.levels.ERROR)
+    return false
+  end
+
+  local ok, dap = pcall(require, "dap")
+  if not ok or type(dap.run) ~= "function" then
+    vim.notify("nvim-dap is not available for remote service debugging.", vim.log.levels.ERROR)
+    return false
+  end
+  local configuration = {
+    type = "java",
+    request = "attach",
+    name = "Attach: " .. service.name,
+    hostName = service.debug_host,
+    port = service.debug_port,
+  }
+  local started, err = pcall(dap.run, configuration)
+  if not started then
+    vim.notify("Could not start debugger for '" .. service.name .. "': " .. tostring(err), vim.log.levels.ERROR)
+    return false
+  end
+  return true
+end
+
 function M.start_all()
   if #services == 0 then load_manifest() end
   local order, err = topological_order()
@@ -720,6 +951,54 @@ function M.refresh_health(service)
   if service then probe_health(service, function() end) end
 end
 
+function M.status_snapshot(root)
+  root = normalized_root(root or utils.project_root())
+  if workspace_root ~= root then
+    local running = false
+    for name in pairs(process_by_name) do
+      if active_process(name) then running = true end
+    end
+    if not running then
+      load_manifest(root)
+      health_by_name = {}
+      health_history = {}
+      health_failures_by_name = {}
+    end
+  elseif #services == 0 then
+    load_manifest(root)
+  end
+  render_health_status()
+  local snapshot = {
+    workspace_root = workspace_root,
+    manifest_path = manifest_path,
+    services = {},
+  }
+  for _, service in ipairs(services) do
+    local running = active_process(service.name)
+    local status = health_by_name[service.name] or (running and "Running" or "Stopped")
+    local history = health_history[service.name] or {}
+    table.insert(snapshot.services, {
+      name = service.name,
+      path = service.path,
+      build = service.build,
+      status = status,
+      port = service.port,
+      port_configured = service.port_configured,
+      debug_host = service.debug_host,
+      debug_port = service.debug_port,
+      role = service.role,
+      calls_services = vim.deepcopy(service.calls_services),
+      discovery = vim.deepcopy(service.discovery),
+      health_url = service.health_url,
+      health_failure_threshold = service.health_failure_threshold,
+      depends_on = vim.deepcopy(service.depends_on),
+      external_dependencies = vim.deepcopy(service.external_dependencies),
+      history = vim.deepcopy(history),
+    })
+  end
+  return snapshot
+end
+
 function M.complete()
   if #services == 0 then load_manifest() end
   local names = {}
@@ -767,7 +1046,7 @@ function M.open()
     "Manifest: " .. (manifest_path and vim.fn.fnamemodify(manifest_path, ":~:.") or "auto-discovery"),
     "",
     "[r] Restart all   [a] Start all   [z] Stop all",
-    "[s] Start [x] Stop [t] Terminal [o] Logs [e] Profile [R] Reload",
+    "[s] Start [x] Stop [t] Terminal [o] Logs [e] Profile [d] Debug [R] Reload",
     "",
   }
   for _, service in ipairs(services) do
@@ -819,6 +1098,7 @@ function M.open()
   vim.keymap.set("n", "x", function() selected_action(M.stop) end, { buffer = panel_buf, nowait = true, silent = true })
   vim.keymap.set("n", "t", function() selected_action(M.toggle_terminal) end, { buffer = panel_buf, nowait = true, silent = true })
   vim.keymap.set("n", "o", function() selected_action(M.open_logs) end, { buffer = panel_buf, nowait = true, silent = true })
+  vim.keymap.set("n", "d", function() selected_action(M.debug) end, { buffer = panel_buf, nowait = true, silent = true })
   vim.keymap.set("n", "e", function()
     local service = selected_service()
     if not service then

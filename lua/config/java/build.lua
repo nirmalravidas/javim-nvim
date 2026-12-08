@@ -3,6 +3,7 @@ local M = {}
 local active_run
 local last_buffer
 local last_window
+local last_result
 local max_output_lines = 5000
 
 local function open_output(bufnr, title)
@@ -110,6 +111,12 @@ local function finish(state, result)
 
   append_line(state, string.format("Process exited with code %d.", result.code))
   if active_run == state then active_run = nil end
+  last_result = {
+    title = state.title,
+    code = result.code,
+    diagnostics = #state.diagnostics,
+    completed_at = os.time(),
+  }
 
   vim.fn.setqflist({}, "r", {
     title = state.title .. " diagnostics",
@@ -127,9 +134,10 @@ local function finish(state, result)
       vim.log.levels.INFO
     )
   end
+  if state.on_complete then state.on_complete(result) end
 end
 
-function M.run(tool, executable, args, root)
+function M.run(tool, executable, args, root, on_complete)
   if active_run then
     vim.notify(active_run.title .. " is still running. Close or cancel it before starting another build.", vim.log.levels.WARN)
     open_output(active_run.bufnr, active_run.title)
@@ -151,6 +159,7 @@ function M.run(tool, executable, args, root)
     pending = {},
     root = root,
     title = title,
+    on_complete = on_complete,
   }
   last_buffer = bufnr
   active_run = state
@@ -167,7 +176,9 @@ function M.run(tool, executable, args, root)
   if not ok then
     active_run = nil
     append_line(state, "Could not start build command: " .. tostring(process))
+    last_result = { title = title, error = tostring(process), completed_at = os.time() }
     vim.notify("Could not start " .. title .. ": " .. tostring(process), vim.log.levels.ERROR)
+    if on_complete then on_complete { error = tostring(process) } end
     return nil
   end
   state.process = process
@@ -180,6 +191,14 @@ function M.open_last()
     return
   end
   open_output(last_buffer, "Build output")
+end
+
+function M.status_snapshot()
+  return {
+    running = active_run ~= nil,
+    title = active_run and active_run.title or nil,
+    last_result = vim.deepcopy(last_result),
+  }
 end
 
 return M

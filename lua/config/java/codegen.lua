@@ -58,4 +58,8 @@ function M.delegates()
   open_action_menu({ "delegate" })
 end
 
+function M.logger()
+  open_action_menu({ "logger" })
+end
+
 return M
