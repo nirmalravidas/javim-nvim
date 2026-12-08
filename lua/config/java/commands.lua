@@ -6,6 +6,7 @@ local spring = require "config.java.spring"
 local services = require "config.java.services"
 local tests = require "config.java.tests"
 local infrastructure = require "config.java.infrastructure"
+local jdtls = require "config.java.jdtls"
 
 vim.api.nvim_create_user_command("JavaCodeAction", codegen.all, {
   desc = "Show Java code actions",
@@ -33,6 +34,17 @@ vim.api.nvim_create_user_command("JavaCreate", function(opts) java_files.create_
   nargs = "?",
   complete = function() return { "class", "interface", "enum", "record", "annotation", "test" } end,
   desc = "Create a Java type or JUnit test",
+})
+
+vim.api.nvim_create_user_command("JavaJdtlsRestart", function()
+  jdtls.restart(vim.api.nvim_get_current_buf())
+end, {
+  desc = "Restart JDTLS for the current Java project",
+})
+vim.api.nvim_create_user_command("JavaJdtlsStatus", function()
+  jdtls.status(vim.api.nvim_get_current_buf())
+end, {
+  desc = "Show JDTLS status for the current buffer",
 })
 
 vim.api.nvim_create_user_command("JavaMavenClean", function() maven.run "clean" end, {})

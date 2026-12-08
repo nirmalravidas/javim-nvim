@@ -39,10 +39,18 @@ function M.run_all()
   end
   local command
   if build == "maven" then
-    local executable = utils.find_executable(root, "mvnw", "mvn")
+    local executable, err = utils.find_executable(root, "mvnw", "mvn")
+    if not executable then
+      vim.notify(err, vim.log.levels.ERROR)
+      return
+    end
     command = "cd " .. vim.fn.shellescape(root) .. " && " .. vim.fn.shellescape(executable) .. " test"
   else
-    local executable = utils.find_executable(root, "gradlew", "gradle")
+    local executable, err = utils.find_executable(root, "gradlew", "gradle")
+    if not executable then
+      vim.notify(err, vim.log.levels.ERROR)
+      return
+    end
     command = "cd " .. vim.fn.shellescape(root) .. " && " .. vim.fn.shellescape(executable) .. " test"
   end
   last_result = { root = root, build = build, status = "Running", command = command }

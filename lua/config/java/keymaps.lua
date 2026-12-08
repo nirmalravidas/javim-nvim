@@ -2,6 +2,8 @@ local map = vim.keymap.set
 local function java_map(lhs, rhs, desc) map("n", lhs, rhs, { desc = desc, silent = true }) end
 
 java_map("<Leader>jb", "<Cmd>JdtUpdateConfig<CR>", "Java: reload project")
+java_map("<Leader>jlr", "<Cmd>JavaJdtlsRestart<CR>", "Java: restart JDTLS")
+java_map("<Leader>jls", "<Cmd>JavaJdtlsStatus<CR>", "Java: show JDTLS status")
 java_map("<Leader>jn", "<Cmd>JavaCreate<CR>", "Java: create type or test")
 java_map("<Leader>jG", "<Nop>", "Java: generate")
 java_map("<Leader>jGx", "<Cmd>JavaCodeAction<CR>", "Java: all code actions")

@@ -235,6 +235,13 @@ The JDTLS launcher and default project runtime use JDK 25. The setup uses
 derives the JDK home from that executable. That executable is passed
 explicitly to JDTLS.
 
+Use `:JavaJdtlsStatus` or `<Leader>jls` to show the current JDTLS client,
+project root, pinned server version, and workspace. Use `:JavaJdtlsRestart` or
+`<Leader>jlr` to force-stop and restart JDTLS for the current Java project;
+other Java buffers attached to the same client are reattached. If JDTLS is
+missing or not executable, startup reports the expected launcher path and
+installer command.
+
 ### Changing the Java version
 
 There are two distinct versions to set:
@@ -359,7 +366,10 @@ There is no logger-generation command configured. Additional mappings:
 ## Maven, Gradle, and Spring Boot
 
 Build commands run in a floating ToggleTerm terminal. A project wrapper is
-used if present; otherwise the matching system executable is called.
+used if executable; otherwise the matching system executable is resolved from
+`PATH`. If neither is executable, the command reports an error instead of
+launching an unresolved command. Build output and failures remain visible in
+the terminal; there is no structured build failure parser yet.
 
 | Command | Key | Operation |
 | --- | --- | --- |
@@ -587,6 +597,8 @@ extension and a recognized test in the project.
 - `lua/config/java/commands.lua`: Java, Maven, Gradle, and Spring user
   commands, microservices controls, Java test reports, and Docker Compose
   actions.
+- `lua/config/java/jdtls.lua`: JDTLS configuration, startup, status, and
+  restart/re-attachment lifecycle.
 - `lua/config/java/spring.lua`: floating Spring Boot run/debug/stop controller.
 - `lua/config/java/services.lua`: microservices manifest discovery, per-service
   processes, profiles, health checks, and logs.

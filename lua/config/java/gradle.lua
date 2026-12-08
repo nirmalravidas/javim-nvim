@@ -1,8 +1,6 @@
 local utils = require "config.java.utils"
 local M = {}
 
-local function executable(root) return utils.find_executable(root, "gradlew", "gradle") end
-
 function M.run(task)
   local root = utils.project_root()
   local markers = { "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts" }
@@ -14,8 +12,13 @@ function M.run(task)
     vim.notify("No Gradle build file found at project root: " .. root, vim.log.levels.WARN)
     return
   end
+  local executable, err = utils.find_executable(root, "gradlew", "gradle")
+  if not executable then
+    vim.notify(err, vim.log.levels.ERROR)
+    return
+  end
   return utils.run_in_terminal(
-    "cd " .. vim.fn.shellescape(root) .. " && " .. vim.fn.shellescape(executable(root)) .. " " .. task,
+    "cd " .. vim.fn.shellescape(root) .. " && " .. vim.fn.shellescape(executable) .. " " .. task,
     "Gradle"
   )
 end

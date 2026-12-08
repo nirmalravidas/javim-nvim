@@ -179,14 +179,16 @@ end
 
 local function default_command(service)
   if service.build == "maven" then
-    local executable = utils.find_executable(service.path, "mvnw", "mvn")
+    local executable, err = utils.find_executable(service.path, "mvnw", "mvn")
+    if not executable then return nil, err end
     return vim.fn.shellescape(executable) .. " spring-boot:run"
   end
   if service.build == "gradle" then
-    local executable = utils.find_executable(service.path, "gradlew", "gradle")
+    local executable, err = utils.find_executable(service.path, "gradlew", "gradle")
+    if not executable then return nil, err end
     return vim.fn.shellescape(executable) .. " bootRun"
   end
-  return nil
+  return nil, "No Maven or Gradle build detected for service '" .. service.name .. "'."
 end
 
 function M.reload()
@@ -221,9 +223,14 @@ function M.start(name)
     return nil
   end
 
-  local command = service.command or default_command(service)
+  local command, command_error
+  if service.command and service.command ~= "" then
+    command = service.command
+  else
+    command, command_error = default_command(service)
+  end
   if not command or command == "" then
-    vim.notify("Could not determine a build command for '" .. service.name .. "'", vim.log.levels.ERROR)
+    vim.notify(command_error or ("Could not determine a build command for '" .. service.name .. "'"), vim.log.levels.ERROR)
     return nil
   end
   local ok, terminal_module = pcall(require, "toggleterm.terminal")

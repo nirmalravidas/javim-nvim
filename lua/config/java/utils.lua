@@ -20,8 +20,14 @@ end
 function M.find_executable(root, wrapper, fallback)
   local candidate = root .. "/" .. wrapper
   if vim.fn.executable(candidate) == 1 then return candidate end
-  if vim.fn.executable(fallback) == 1 then return vim.fn.exepath(fallback) end
-  return fallback
+  local fallback_path = vim.fn.exepath(fallback)
+  if fallback_path ~= "" then return fallback_path end
+  return nil, string.format(
+    "Could not find an executable %s wrapper or '%s' command. Check wrapper permissions or install %s.",
+    wrapper,
+    fallback,
+    fallback
+  )
 end
 
 function M.run_in_terminal(command, title)

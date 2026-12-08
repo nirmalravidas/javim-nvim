@@ -76,7 +76,7 @@ features and corrections.
 | Organize imports | PARTIALLY IMPLEMENTED | `lua/config/java/keymaps.lua` | Applies a source action but has no JDTLS-attached guard | P2 |
 | Formatting | PARTIALLY IMPLEMENTED | `none-ls.lua`, `astrolsp.lua`, `keymaps.lua` | google-java-format, JDTLS, and AstroLSP formatting may compete; format behavior is unverified | P2 |
 | Project reload | PARTIALLY IMPLEMENTED | Maven/Gradle reload and keymap | It executes `JdtUpdateConfig` if exposed but has little recovery validation | P2 |
-| JDTLS restart/recovery | MISSING | No module defines restart or recovery | Only project reload is exposed; stale/broken clients require manual Neovim actions | P1 |
+| JDTLS restart/recovery | MISSING (original baseline) | No lifecycle module existed at initial audit | Follow-up adds explicit restart/status; automatic recovery remains missing | P1 |
 | Java class/interface/enum/record/annotation creation | PARTIALLY IMPLEMENTED | `lua/config/java/files.lua`, Neo-tree integration | Source/set inference is limited and there are no custom annotations or records fields | P2 |
 | JUnit test file creation | PARTIALLY IMPLEMENTED | `lua/config/java/files.lua` | Creates JUnit Jupiter boilerplate only; no test framework selection | P2 |
 | Identifier/package validation | FULLY IMPLEMENTED | `lua/config/java/files.lua` | Unicode Java identifiers and package edge cases are not handled comprehensively | P3 |
@@ -366,7 +366,7 @@ verification gaps remain open unless explicitly noted.
 | Priority | Bug/Risk | Evidence | Impact |
 | --- | --- | --- | --- |
 | P0 | Core Java/DAP/test workflows still lack current end-to-end verification | Original audit had no live runtime test; follow-up only loaded modules and registered commands headlessly | Environment-specific failures may still block Java IDE use |
-| P1 | Build runner does not notify clearly when neither an executable wrapper nor system fallback exists | `lua/config/java/utils.lua` `find_executable()` | The unresolved fallback command can still fail when invoked |
+| P2 | Build failures are not parsed into structured results | `lua/config/java/utils.lua`, Maven/Gradle terminal execution | Users must interpret output in the floating terminal |
 | P1 | JDTLS has no explicit restart/recovery workflow | `ftplugin/java.lua` only calls `start_or_attach`; no stop/restart handler | Stale clients require manual recovery |
 | P1 | Spring stop is an interrupt/fallback race | `spring.lua` sends Ctrl-C and force-stops after 1.5 seconds | It may leave descendants or stale job state in shells/process managers |
 | P1 | Standalone Spring controller state is global and single-process | `lua/config/java/spring.lua` `spring_terminal` | The separate microservices registry can manage multiple services, but Spring controller remains single-app |
@@ -384,7 +384,7 @@ verification gaps remain open unless explicitly noted.
 
 Major missing features include:
 
-- JDTLS restart/recovery UI and status,
+- automatic JDTLS crash recovery and client health monitoring,
 - automatic JDK/project runtime selection,
 - explicit error notification when a build wrapper and system command are both unavailable,
 - structured build/test result parsing,
@@ -588,6 +588,12 @@ The following implementation was added after the original audit:
   RabbitMQ references; it does not inspect container internals.
 - The wrapper helper now checks wrapper executability and resolves an
   executable system fallback.
+- JDTLS startup configuration now lives in `lua/config/java/jdtls.lua`;
+  restart force-stops the workspace client and schedules reattachment for its
+  Java buffers. Status reports the current client, root, pinned version, and
+  workspace.
+- Maven, Gradle, test, and service run paths now notify when neither an
+  executable wrapper nor a system build command is available.
 - A follow-up check found and fixed an integration defect that had nested the
   per-service restart/profile/log functions inside the stop handler. These
   functions are now exported at module scope.
@@ -605,6 +611,8 @@ container health directly.
 
 | Feature | Current status | Evidence | Remaining limitation |
 | --- | --- | --- | --- |
+| JDTLS status and restart | PARTIALLY IMPLEMENTED | `lua/config/java/jdtls.lua`, `JavaJdtlsStatus`, `JavaJdtlsRestart` | Requires runtime verification against nvim-jdtls; restart reattaches the existing Java buffers only |
+| Maven/Gradle executable resolution | PARTIALLY IMPLEMENTED | `lua/config/java/utils.lua`, Maven/Gradle/test/service modules | Clear missing-command errors are implemented; build failures are not parsed from terminal output |
 | Per-service start/stop/restart and terminal/log controls | PARTIALLY IMPLEMENTED | `lua/config/java/services.lua`, `lua/config/java/commands.lua` | No dependency ordering; process termination is delayed interrupt/force-stop; no runtime app test in this update |
 | Spring profile/environment/JVM options | PARTIALLY IMPLEMENTED | Service manifest fields and start command in `services.lua` | Manifest is not a secrets store; profile changes restart the process; shell/runtime behavior needs project testing |
 | Health checks | PARTIALLY IMPLEMENTED | `M.refresh_health()` in `services.lua` | One-shot probe; no repeated polling, thresholds, or health dashboard |
@@ -625,19 +633,19 @@ code; it does not award full credit for unverified runtime behavior.
 Area | Weight | Evidence-adjusted score
 | --- | ---: | ---: |
 Core architecture | 10% | 8/10
-Java and JDTLS | 20% | 14/20
+Java and JDTLS | 20% | 15/20
 Code generation and refactoring | 10% | 6/10
-Maven, Gradle and Spring Boot | 15% | 10/15
+Maven, Gradle and Spring Boot | 15% | 11/15
 Debugging and testing | 10% | 6/10
 Microservices | 20% | 8/20
 Docker and infrastructure | 5% | 3/5
 Dashboard and UX | 5% | 2/5
 Compatibility and documentation | 5% | 3/5
-| **Follow-up estimated implementation coverage** | **100%** | **60/100** |
+| **Follow-up estimated implementation coverage** | **100%** | **62/100** |
 
 The original **47/100** score reflects the repository before the added
 microservices, test/DAP status, and Compose workflows. The follow-up estimate
-is **60/100** because implemented command and module coverage increased; it
+is **62/100** because implemented command and module coverage increased; it
 remains provisional and does not imply runtime verification or production
 readiness. Documentation-only features receive no full credit.
 
@@ -657,8 +665,8 @@ readiness. Documentation-only features receive no full credit.
 ### Weaknesses
 
 - runtime verification is incomplete,
-- wrapper fallback still needs a clear missing-executable error,
-- JDTLS recovery is missing,
+- build failures are not parsed into structured results,
+- JDTLS restart now exists but remains unverified against a running server,
 - process management lacks dependency ordering and continuous health checks,
 - project/runtime automation is limited,
 - no full container manager or unified IDE dashboard,
@@ -667,14 +675,14 @@ readiness. Documentation-only features receive no full credit.
 ## Terminal Summary
 
 - **Original pre-implementation baseline: 47/100**
-- **Follow-up estimated score: 60/100**
+- **Follow-up estimated score: 62/100**
 - **Microservices readiness: 8/20 (partial; no dependency orchestration or continuous health monitoring)**
 - **New workflow statuses:** service lifecycle — PARTIALLY IMPLEMENTED; test/report integration — PARTIALLY IMPLEMENTED; Compose controls — PARTIALLY IMPLEMENTED.
 
 ### Next actions
 
-1. Add explicit actionable errors when neither wrapper nor build command is executable.
+1. Verify JDTLS restart/re-attachment and Java runtime status against a real project.
 2. Verify JUnit, DAP, Spring run/debug, service lifecycle, and Compose commands end to end.
-3. Implement `dependsOn` startup ordering and wait-for-health behavior.
-4. Add periodic health polling and log/status refresh to the service dashboard.
+3. Add structured build output/failure parsing.
+4. Implement `dependsOn` startup ordering, wait-for-health, and periodic health polling.
 5. Add Compose service health display and runtime service dependency visualization.

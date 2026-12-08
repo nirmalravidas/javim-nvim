@@ -1,8 +1,6 @@
 local utils = require "config.java.utils"
 local M = {}
 
-local function executable(root) return utils.find_executable(root, "mvnw", "mvn") end
-
 function M.run(goal)
   local root = utils.project_root()
   local pom = root .. "/pom.xml"
@@ -10,8 +8,13 @@ function M.run(goal)
     vim.notify("No pom.xml found at project root: " .. root, vim.log.levels.WARN)
     return
   end
+  local executable, err = utils.find_executable(root, "mvnw", "mvn")
+  if not executable then
+    vim.notify(err, vim.log.levels.ERROR)
+    return
+  end
   return utils.run_in_terminal(
-    "cd " .. vim.fn.shellescape(root) .. " && " .. vim.fn.shellescape(executable(root)) .. " " .. goal,
+    "cd " .. vim.fn.shellescape(root) .. " && " .. vim.fn.shellescape(executable) .. " " .. goal,
     "Maven"
   )
 end
