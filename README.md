@@ -1,0 +1,453 @@
+# Java Development Neovim
+
+This is an AstroNvim v7 profile for Java development. It is intended to run
+independently of any general-purpose Neovim profile.
+
+The setup is Linux-focused. On the author's setup, Java code generation and
+suggestions, the graphical Spring Boot controller, and the configured commands
+are working. The pinned JDTLS 1.63.0 configuration was also smoke-tested with
+Neovim 0.12.7, JDK 25, and a minimal Maven project. Other operating systems and
+complete Java debugging/testing workflows have not been independently verified.
+
+## Profile isolation
+
+Start the profile with:
+
+```sh
+NVIM_APPNAME=java-development-nvim nvim
+```
+
+With that app name, Neovim uses these profile-specific directories:
+
+| Purpose | Directory |
+| --- | --- |
+| Configuration | `~/.config/java-development-nvim` |
+| Data and plugins | `~/.local/share/java-development-nvim` |
+| State and logs | `~/.local/state/java-development-nvim` |
+| Cache | `~/.cache/java-development-nvim` |
+
+Mason packages, Lazy plugins, JDTLS workspaces, and IDE logs are stored under
+these paths. Java projects remain wherever you keep your projects; the IDE
+does not move them.
+
+## Optional `jvim` shell shortcut
+
+To launch this profile with a short command, add the following line to
+`~/.bashrc` for Bash or `~/.zshrc` for Zsh:
+
+```sh
+alias jvim='NVIM_APPNAME=java-development-nvim nvim'
+```
+
+Reload the file in the current shell (`source ~/.bashrc` or
+`source ~/.zshrc`), or open a new terminal. Then use:
+
+```sh
+jvim                    # Open the profile in the current directory
+jvim .                  # Open the current project directory
+jvim /path/to/project   # Open a project directory
+jvim Main.java          # Open a file with this profile
+```
+
+The alias applies `NVIM_APPNAME` only to the `nvim` process; running plain
+`nvim` continues to use your normal profile.
+
+For Fish, add this function to `~/.config/fish/config.fish`:
+
+```fish
+function jvim
+    env NVIM_APPNAME=java-development-nvim nvim $argv
+end
+```
+
+Reload it with `source ~/.config/fish/config.fish`, or start a new Fish
+session. In another POSIX-compatible shell, add this function to that shell's
+interactive startup file:
+
+```sh
+jvim() {
+  NVIM_APPNAME=java-development-nvim nvim "$@"
+}
+```
+
+## Installation
+
+Clone this repository into the configuration directory (replace
+`<repository-url>` with its public Git URL after publication):
+
+```sh
+git clone <repository-url> ~/.config/java-development-nvim
+cd ~/.config/java-development-nvim
+./scripts/install-jdtls.sh
+```
+
+Requirements for the installation steps are Git, `curl`, `tar`, and
+`sha256sum`. Set `JAVA_HOME` to a JDK 25 installation, or make its `java`
+executable available on `PATH`:
+
+```sh
+export JAVA_HOME="/path/to/jdk-25"
+export PATH="$JAVA_HOME/bin:$PATH"
+```
+
+Then start the isolated profile:
+
+```sh
+NVIM_APPNAME=java-development-nvim nvim
+```
+
+On first startup Lazy.nvim and Mason install the configured plugins and
+tools. Open a Java source file in a Maven or Gradle project to start JDTLS.
+To start Neovim at a project directory:
+
+```sh
+cd /path/to/your/java-project
+NVIM_APPNAME=java-development-nvim nvim .
+```
+
+If you use custom `XDG_CONFIG_HOME`, `XDG_DATA_HOME`,
+`XDG_STATE_HOME`, or `XDG_CACHE_HOME` values, Neovim places the matching
+`java-development-nvim` directory under those roots instead of the default
+locations listed above. The installer follows `XDG_DATA_HOME`.
+
+## Requirements and installed tools
+
+The setup uses Neovim, a JDK, and either Maven or Gradle for a project. Maven
+and Gradle wrapper scripts (`mvnw` and `gradlew`) are preferred when present;
+otherwise their system commands are used.
+
+Mason's automatic package list includes:
+
+- `lua-language-server`
+- `stylua`
+- `google-java-format`
+- `java-debug-adapter`
+- `java-test`
+- `tree-sitter-cli`
+- `debugpy` (used for Python debugging, not Java)
+
+JDTLS is intentionally not installed through Mason's moving `jdtls` package.
+The profile uses Eclipse JDTLS `1.63.0`, pinned to the official snapshot build
+`202610191322`. It is installed outside Mason's package directory so Mason
+does not mistake a standalone versioned folder for a registered package.
+
+Install the checksum-verified JDTLS build with:
+
+```sh
+./scripts/install-jdtls.sh
+```
+
+The installer verifies the archive SHA-256 before extraction. It installs to
+`~/.local/share/java-development-nvim/jdtls/1.63.0`. The pinned archive is:
+
+```text
+https://download.eclipse.org/jdtls/snapshots/jdt-language-server-1.63.0-202610191322.tar.gz
+SHA-256: b1f2abe0b3cccb462cf64fb4a5587c7d09df60cf8be7748b152cbd89d018bdc4
+```
+
+If the profile data directory is removed, run the installer again. The
+profile's Java LSP setup is in `ftplugin/java.lua`.
+
+### Selecting or upgrading the JDTLS version
+
+The active version is selected by `jdtls_version` in `ftplugin/java.lua`:
+
+```lua
+local jdtls_version = "1.63.0"
+local jdtls_root = data_root .. "/jdtls/" .. jdtls_version
+```
+
+To upgrade, choose an official JDTLS build compatible with the JDK used to run
+the language server. Verify its published SHA-256, then update the version,
+build, archive URL, and checksum in `scripts/install-jdtls.sh`. Keep the
+standalone install outside Mason's `packages` directory. Update
+`jdtls_version` in `ftplugin/java.lua` to the same version, run the installer,
+and restart Neovim.
+
+JDTLS workspaces are version-scoped under
+`~/.local/share/java-development-nvim/jdtls-workspaces/`, so switching server
+versions does not reuse Eclipse workspace metadata. Keep the old workspace
+until you no longer need it; do not remove the whole `jdtls-workspaces`
+directory.
+
+## Java language features
+
+Opening a Java file inside a project starts `nvim-jdtls` when a project root
+is found. Root markers include `pom.xml`, Maven/Gradle wrapper scripts,
+Gradle build/settings files, and `.git`. JDTLS uses a workspace directory
+under the profile's data directory, with a separate workspace per project.
+
+Configured Java support includes:
+
+- JDTLS completion, method-argument guesses, and import suggestions.
+- Signature help, implementation/reference code lenses, diagnostics, and
+  semantic tokens.
+- Treesitter highlighting and indentation for Java; the configured parsers
+  also include Groovy, properties, YAML, XML, and SQL.
+- `google-java-format` through none-ls, the Java format mapping below, and
+  AstroLSP's enabled format-on-save behavior.
+- Java debug and test adapter bundles loaded by JDTLS.
+- Automatic LSP startup is disabled in AstroLSP for JDTLS so the
+  `nvim-jdtls` filetype setup is the single startup path.
+
+The JDTLS launcher and default project runtime use JDK 25. The setup uses
+`JAVA_HOME` when set; otherwise it resolves `java` from Neovim's `PATH` and
+derives the JDK home from that executable. That executable is passed
+explicitly to JDTLS.
+
+### Changing the Java version
+
+There are two distinct versions to set:
+
+1. **Project JDK:** Add the installed JDK to
+   `java.configuration.runtimes` in `ftplugin/java.lua`. Set `default = true`
+   for the runtime you want JDTLS to use by default. Keep other installed
+   runtimes in the list if you work on projects with different Java versions.
+2. **Project build target:** Set the Java release/toolchain in that project's
+   Maven `pom.xml` or Gradle build file. The JDTLS runtime entry does not
+   change the project's compiler target.
+
+For example, Maven projects can set `maven.compiler.release`, and Gradle
+projects can set a Java toolchain:
+
+```xml
+<properties>
+  <maven.compiler.release>25</maven.compiler.release>
+</properties>
+```
+
+```groovy
+java {
+  toolchain {
+    languageVersion = JavaLanguageVersion.of(25)
+  }
+}
+```
+
+For example, to keep Java 25 as the default while also making an app-local
+JDK 21 available to projects:
+
+```lua
+runtimes = {
+  { name = "JavaSE-25", path = java_home, default = true },
+  { name = "JavaSE-21", path = vim.fn.stdpath("data") .. "/jdks/jdk-21" },
+},
+```
+
+The active JDTLS `1.63.0` and Java 25 are the tested default pair. If you
+install Java 25 under the profile's data directory instead of setting
+`JAVA_HOME`, the relevant settings can look like:
+
+```lua
+local java25 = vim.fn.stdpath("data") .. "/jdks/jdk-25"
+local jdtls_root = vim.fn.stdpath("data") .. "/jdtls/1.63.0"
+
+-- In the JDTLS cmd:
+cmd = {
+  jdtls_root .. "/bin/jdtls",
+  "--java-executable",
+  java25 .. "/bin/java",
+  "-data",
+  workspace_dir,
+}
+
+-- In java.configuration.runtimes:
+{ name = "JavaSE-25", path = java25, default = true }
+```
+
+Restart Neovim after changing the JDK/JDTLS configuration. Check attached
+clients with `:lua print(vim.inspect(vim.lsp.get_clients({bufnr=0})))` and make
+sure the project's own build file targets the intended Java release.
+
+## Creating Java files
+
+Run `:JavaCreate` or press `<Leader>jn` (AstroNvim's default leader is
+`<Space>`). Choose one of these types:
+
+- Class
+- Interface
+- Enum
+- Record
+- Annotation
+- JUnit test
+
+The command infers the project, package, and source set from the current Java
+file when possible. Otherwise, it prompts for `main` or `test` and a package
+name. It creates missing package directories, rejects invalid Java
+identifiers and existing files, and opens the new file.
+
+You can skip the type picker with `:JavaCreate class` (or `interface`, `enum`,
+`record`, `annotation`, or `test`).
+
+To choose the destination explicitly, open Neo-tree, navigate to a directory
+under `src/main/java` or `src/test/java`, select it, and press `<Space>jn`.
+Selecting a file uses that file's parent directory. The mapping is limited to
+Java source directories so files are not accidentally created elsewhere.
+Neo-tree's `<Space>` mapping is disabled to make this shortcut available.
+
+## Java code generation and refactoring
+
+These are JDTLS code actions: they require JDTLS to be attached, and the
+available actions depend on the class and cursor context.
+
+| Command | Key | Action |
+| --- | --- | --- |
+| `:JavaCodeAction` | `<Leader>jGx` | Browse Java code actions |
+| `:JavaGenerateConstructor` | `<Leader>jGc` | Generate constructor |
+| `:JavaGenerateAccessors` | `<Leader>jGa` | Generate getters/setters |
+| `:JavaGenerateToString` | `<Leader>jGt` | Generate `toString` |
+| `:JavaGenerateEqualsHashCode` | `<Leader>jGe` | Generate `equals` and `hashCode` |
+| `:JavaGenerateOverrides` | `<Leader>jGo` | Generate overrides/implementations |
+| `:JavaGenerateDelegates` | `<Leader>jGd` | Generate delegate methods |
+
+There is no logger-generation command configured. Additional mappings:
+
+| Key | Action |
+| --- | --- |
+| `<Leader>jrv` | Extract variable |
+| `<Leader>jrm` | Extract method |
+| `<Leader>jrM` | Extract constant |
+| `<Leader>jo` | Organize imports |
+| `<Leader>jf` | Format current Java buffer |
+| `<Leader>jb` | Reload JDTLS project configuration |
+
+## Maven, Gradle, and Spring Boot
+
+Build commands run in a floating ToggleTerm terminal. A project wrapper is
+used if present; otherwise the matching system executable is called.
+
+| Command | Key | Operation |
+| --- | --- | --- |
+| `:JavaMavenClean` | `<Leader>jmc` | `mvn clean` |
+| `:JavaMavenCompile` | `<Leader>jmb` | `mvn compile` |
+| `:JavaMavenTest` | `<Leader>jmt` | `mvn test` |
+| `:JavaMavenPackage` | `<Leader>jmp` | `mvn package` |
+| `:JavaMavenInstall` | `<Leader>jmi` | `mvn install` |
+| `:JavaMavenReload` | `<Leader>jmu` | Reload Maven/JDTLS project |
+| `:JavaGradleTasks` | `<Leader>jgt` | `gradle tasks` |
+| `:JavaGradleBuild` | `<Leader>jgb` | `gradle build` |
+| `:JavaGradleTest` | `<Leader>jgm` | `gradle test` |
+| `:JavaGradleClean` | `<Leader>jgc` | `gradle clean` |
+| `:JavaGradleBootRun` | — | `gradle bootRun` |
+| `:JavaGradleReload` | `<Leader>jgu` | Reload Gradle/JDTLS project |
+
+The floating Spring Boot controller is available with
+`:JavaSpringController` or `<Leader>jsc`. It shows the detected project/build
+tool and current run/debug state; use `r`, `d`, `s`, or `q` to run, debug, stop,
+or close it. `<Enter>` activates the action on the selected row.
+
+| Command | Key | Operation |
+| --- | --- | --- |
+| `:JavaSpringController` | `<Leader>jsc` | Open the floating controller |
+| `:JavaSpringRun` | `<Leader>jsr` | Run Maven `spring-boot:run` or Gradle `bootRun` |
+| `:JavaSpringDebug` | `<Leader>jsd` | Start Java DAP debugging for a Spring Boot main class |
+| `:JavaSpringStop` | `<Leader>jss` | Stop the controller's run or active DAP session |
+| `:JavaSpringTerminal` | `<Leader>jst` | Hide/show the running Spring terminal |
+
+Run detects Maven from `pom.xml`; otherwise it detects Gradle from its build
+files. A project wrapper is preferred when present. Stop sends an interrupt to
+the tracked run process and uses a termination fallback if it does not exit.
+While the run terminal is focused, press `<C-q>` to hide or show it without
+stopping the application. You can also use `:JavaSpringTerminal` or
+`<Leader>jst` from another buffer.
+Debug requires a Java source buffer with JDTLS attached. JDTLS supplies the
+Java launch picker; select the Spring Boot main class if prompted. DAP UI opens
+when debugging starts and closes when the session ends.
+
+The author confirms that the graphical controller and configured commands work
+on their setup. The controller panel and fake-wrapper run/stop lifecycle have
+also been smoke-tested independently. A temporary Spring Boot application was
+started, its HTTP endpoint was checked, and the controller stopped the process.
+A real Spring Boot debug launch has not been independently verified end to end.
+
+## Debugging and tests
+
+Java DAP and DAP UI are configured with these mappings:
+
+| Key | Action |
+| --- | --- |
+| `<Leader>jr` | Continue/start debugging |
+| `<Leader>jdb` | Toggle breakpoint |
+| `<Leader>jdc` | Continue |
+| `<Leader>jdO` | Step over |
+| `<Leader>jdI` | Step into |
+| `<Leader>jdU` | Step out |
+| `<Leader>jdR` | Restart |
+| `<Leader>jdX` | Stop |
+| `<Leader>jdu` | Toggle DAP UI |
+
+JDTLS test mappings are `<Leader>jtC` to run/debug the current test class and
+`<Leader>jtM` for the nearest test method. They depend on the Java test
+extension and a recognized test in the project.
+
+## Configuration map
+
+- `ftplugin/java.lua`: JDTLS executable, project root detection, isolated
+  workspace, runtime settings, and debug/test bundles.
+- `lua/config/java/files.lua`: Java type and JUnit test file creation,
+  package/source-set inference, and destination validation.
+- `lua/config/java/codegen.lua`: JDTLS code-action filtering for the
+  generation commands.
+- `lua/config/java/commands.lua`: Java, Maven, Gradle, and Spring user
+  commands.
+- `lua/config/java/spring.lua`: floating Spring Boot run/debug/stop controller.
+- `lua/config/java/keymaps.lua`: Java and build/debug shortcuts.
+- `lua/config/java/maven.lua`, `gradle.lua`, and `utils.lua`: build execution,
+  wrapper selection, project-root lookup, and terminal launch.
+- `lua/plugins/java.lua`, `java-dap.lua`, and `astrolsp.lua`: Java LSP/DAP
+  plugins and prevention of competing automatic JDTLS startup.
+- `lua/plugins/mason.lua`, `neo-tree.lua`, `none-ls.lua`, and
+  `treesitter.lua`: installed tools, folder-targeted file creation,
+  formatting, and language parsers.
+
+## Maintenance and troubleshooting
+
+- `:Lazy` opens the plugin manager. `lazy-lock.json` records the plugin
+  revisions used by this setup.
+- `:Mason` opens Mason's package manager. The formatters, debugger, test
+  adapter, and other listed tools are installed there. JDTLS is installed
+  separately by `scripts/install-jdtls.sh`; do not install Mason's moving
+  `jdtls` package for this profile.
+- If JDTLS does not attach, open a Java file inside a project containing one
+  of the documented root markers, check attached clients with
+  `vim.lsp.get_clients({bufnr=0})`, and verify that
+  `JAVA_HOME` points to a JDK (not a JRE) or that `java` is on `PATH`.
+- If the JDTLS package is missing, run `./scripts/install-jdtls.sh` from the
+  configuration directory. The active launcher must exist at
+  `jdtls/1.63.0/bin/jdtls` under this profile's data directory.
+- If imports or code actions are initially missing, wait for JDTLS to finish
+  importing the Maven or Gradle project, then retry. `:JavaMavenReload` or
+  `:JavaGradleReload` requests a project reload.
+- If build commands fail, confirm that the project wrapper is executable or
+  that `mvn`/`gradle` is installed and available on `PATH`. Build output is
+  shown in a floating terminal.
+
+## Verification status
+
+Verified so far:
+
+- On the author's setup, Java code generation and suggestions, the graphical
+  Spring Boot controller, and the configured commands are working.
+- Neovim's config, data, state, and cache paths resolve to the isolated
+  `java-development-nvim` directories.
+- JDTLS 1.63.0 attaches to Java projects using JDK 25; the server version is
+  pinned and its downloaded archive checksum is verified by the installer.
+- Java file-creation behavior and code-action filtering were tested.
+- An isolated Maven/JUnit smoke test ran on JDK 25: 1 test passed.
+- A temporary Spring Boot app returned its health response and was stopped
+  through the controller.
+- The Java DAP adapter and JDTLS launch provider load with JDTLS 1.63.0.
+- Lua configuration syntax/formatting checks and a minimal Maven Java compile
+  passed.
+
+Not yet independently verified end to end:
+
+- Running JUnit tests through the Neovim/JDTLS Java test integration, Java DAP
+  debugging, and the real Spring Boot debug workflow.
+- Behavior on operating systems other than Linux.
+
+## License
+
+The configuration in this repository is licensed under the MIT License; see
+`LICENSE`. Third-party plugins, tools, and language servers retain their own
+licenses and notices.
