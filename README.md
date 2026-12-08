@@ -1,7 +1,11 @@
 # Java Development Neovim
 
-This is an AstroNvim v7 profile for Java development. It is intended to run
-independently of any general-purpose Neovim profile.
+An IntelliJ IDEA-inspired Java development IDE setup for Neovim users who want
+Java-focused tooling in a keyboard-driven, customizable editor. Built on an
+isolated AstroNvim v7 profile, it brings together Java language support,
+code-generation actions, debugging and testing integrations, and Spring Boot
+run controls. It is an independent community configuration, not an IntelliJ
+IDEA product or an officially affiliated project.
 
 The setup is Linux-focused. On the author's setup, Java code generation and
 suggestions, the graphical Spring Boot controller, and the configured commands
@@ -9,31 +13,86 @@ are working. The pinned JDTLS 1.63.0 configuration was also smoke-tested with
 Neovim 0.12.7, JDK 25, and a minimal Maven project. Other operating systems and
 complete Java debugging/testing workflows have not been independently verified.
 
-## Profile isolation
 
-Start the profile with:
+## Installation
+
+### 1. Check prerequisites
+
+This setup currently targets Linux. Neovim 0.12.7 and JDK 25 were used for
+testing. Install Neovim, Git, a JDK 25, `curl`, `tar`, and `sha256sum` first.
+Maven or Gradle is needed for projects that use the corresponding build
+system. A project's `mvnw` or `gradlew` wrapper is preferred when available.
+
+Check that Java 25 is available:
+
+```sh
+java -version
+```
+
+If needed, set `JAVA_HOME` to your JDK 25 installation in your shell startup
+file. For the current terminal session:
+
+```sh
+export JAVA_HOME="/path/to/jdk-25"
+export PATH="$JAVA_HOME/bin:$PATH"
+```
+
+### 2. Clone the profile
+
+Clone into the dedicated profile directory. If that directory already exists,
+back it up or choose another path first; do not overwrite an existing Neovim
+configuration:
+
+```sh
+git clone https://github.com/nirmalravidas/java-development-nvim.git \
+  ~/.config/java-development-nvim
+rm -rf ~/.config/java-development-nvim/.git/
+cd ~/.config/java-development-nvim
+```
+
+### 3. Install JDTLS
+
+From the profile directory, run the installer:
+
+```sh
+./scripts/install-jdtls.sh
+```
+
+It downloads the pinned Eclipse JDTLS archive, verifies its SHA-256 checksum,
+and installs it under the profile's data directory. The script requires
+`curl`, `tar`, and `sha256sum`. If the profile's data directory is removed,
+run the installer again.
+
+### 4. Launch the profile
+
+Start the isolated Neovim profile:
 
 ```sh
 NVIM_APPNAME=java-development-nvim nvim
 ```
 
-With that app name, Neovim uses these profile-specific directories:
+On first launch, Lazy.nvim and Mason install the configured plugins and tools.
+Allow the initial plugin and package installations to finish, then open a Java
+file inside a Maven or Gradle project. JDTLS starts when it detects the project
+root. To launch Neovim directly in a project:
 
-| Purpose | Directory |
-| --- | --- |
-| Configuration | `~/.config/java-development-nvim` |
-| Data and plugins | `~/.local/share/java-development-nvim` |
-| State and logs | `~/.local/state/java-development-nvim` |
-| Cache | `~/.cache/java-development-nvim` |
+```sh
+cd /path/to/your/java-project
+NVIM_APPNAME=java-development-nvim nvim .
+```
 
-Mason packages, Lazy plugins, JDTLS workspaces, and IDE logs are stored under
-these paths. Java projects remain wherever you keep your projects; the IDE
-does not move them.
+After installation, you can use the optional `jvim` shell shortcut described
+below for a shorter launch command.
+
+If you use custom `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, or
+`XDG_CACHE_HOME` values, Neovim places the matching `java-development-nvim`
+directory under those roots instead of the default locations listed above.
+The JDTLS installer follows `XDG_DATA_HOME`.
 
 ## Optional `jvim` shell shortcut
 
-To launch this profile with a short command, add the following line to
-`~/.bashrc` for Bash or `~/.zshrc` for Zsh:
+After completing installation, you can add a short command to launch this
+profile. For Bash or Zsh, add this line to `~/.bashrc` or `~/.zshrc`:
 
 ```sh
 alias jvim='NVIM_APPNAME=java-development-nvim nvim'
@@ -70,45 +129,26 @@ jvim() {
 }
 ```
 
-## Installation
+## Profile isolation
 
-Clone this repository into the configuration directory (replace
-`<repository-url>` with its public Git URL after publication):
-
-```sh
-git clone https://github.com/nirmalravidas/java-development-nvim.git ~/.config/java-development-nvim
-cd ~/.config/java-development-nvim
-./scripts/install-jdtls.sh
-```
-
-Requirements for the installation steps are Git, `curl`, `tar`, and
-`sha256sum`. Set `JAVA_HOME` to a JDK 25 installation, or make its `java`
-executable available on `PATH`:
-
-```sh
-export JAVA_HOME="/path/to/jdk-25"
-export PATH="$JAVA_HOME/bin:$PATH"
-```
-
-Then start the isolated profile:
+Start the profile with:
 
 ```sh
 NVIM_APPNAME=java-development-nvim nvim
 ```
 
-On first startup Lazy.nvim and Mason install the configured plugins and
-tools. Open a Java source file in a Maven or Gradle project to start JDTLS.
-To start Neovim at a project directory:
+With that app name, Neovim uses these profile-specific directories:
 
-```sh
-cd /path/to/your/java-project
-NVIM_APPNAME=java-development-nvim nvim .
-```
+| Purpose | Directory |
+| --- | --- |
+| Configuration | `~/.config/java-development-nvim` |
+| Data and plugins | `~/.local/share/java-development-nvim` |
+| State and logs | `~/.local/state/java-development-nvim` |
+| Cache | `~/.cache/java-development-nvim` |
 
-If you use custom `XDG_CONFIG_HOME`, `XDG_DATA_HOME`,
-`XDG_STATE_HOME`, or `XDG_CACHE_HOME` values, Neovim places the matching
-`java-development-nvim` directory under those roots instead of the default
-locations listed above. The installer follows `XDG_DATA_HOME`.
+Mason packages, Lazy plugins, JDTLS workspaces, and IDE logs are stored under
+these paths. Java projects remain wherever you keep your projects; the IDE
+does not move them.
 
 ## Requirements and installed tools
 
@@ -256,8 +296,13 @@ cmd = {
 ```
 
 Restart Neovim after changing the JDK/JDTLS configuration. Check attached
-clients with `:lua print(vim.inspect(vim.lsp.get_clients({bufnr=0})))` and make
-sure the project's own build file targets the intended Java release.
+clients with:
+
+```lua
+print(vim.inspect(vim.lsp.get_clients({ bufnr = 0 })))
+```
+
+Also make sure the project's own build file targets the intended Java release.
 
 ## Creating Java files
 
