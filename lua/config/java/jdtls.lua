@@ -113,7 +113,12 @@ function M.start(bufnr)
     return false
   end
   vim.api.nvim_buf_call(bufnr, function()
-    jdtls.start_or_attach(config, { dap = { hotcodereplace = "auto" } })
+    jdtls.start_or_attach(config, {
+      dap = {
+        hotcodereplace = "auto",
+        config_overrides = { console = "internalConsole" },
+      },
+    })
   end)
   return true
 end

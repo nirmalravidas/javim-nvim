@@ -494,7 +494,9 @@ stopping the application. You can also use `:JavaSpringTerminal` or
 `<Leader>jst` from another buffer.
 Debug requires a Java source buffer with JDTLS attached. JDTLS supplies the
 Java launch picker; select the Spring Boot main class if prompted. DAP UI opens
-when debugging starts and closes when the session ends.
+when debugging starts and closes when the session ends. Java debug launches use
+the internal DAP console to avoid terminal-launch timeouts; programs requiring
+interactive standard input need a terminal-based launch configuration.
 
 The author confirms that the graphical controller and configured commands work
 on their setup. The controller panel and fake-wrapper run/stop lifecycle have
