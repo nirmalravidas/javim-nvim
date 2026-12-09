@@ -1,11 +1,9 @@
 # javim-nvim
 
-An IntelliJ IDEA-inspired Java development IDE setup for Neovim users who want
+A Java development IDE setup for Neovim users who want
 Java-focused tooling in a keyboard-driven, customizable editor. Built on an
 isolated AstroNvim v7 profile, it brings together Java language support,
-code-generation actions, debugging and testing integrations, and Spring Boot
-run controls. It is an independent community configuration, not an IntelliJ
-IDEA product or an officially affiliated project.
+code-generation actions, debugging and testing integrations, and Spring Boot run controls.
 
 The setup is Linux-focused. On the author's setup, Java code generation and
 suggestions, the graphical Spring Boot controller, and the configured commands
