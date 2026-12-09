@@ -67,8 +67,7 @@ back it up or choose another path first; do not overwrite an existing Neovim
 configuration:
 
 ```sh
-git clone https://github.com/nirmalravidas/javim-nvim.git \
-  ~/.config/javim-nvim
+git clone https://github.com/nirmalravidas/javim-nvim.git ~/.config/javim-nvim
 rm -rf ~/.config/javim-nvim/.git
 cd ~/.config/javim-nvim
 ```
