@@ -20,6 +20,7 @@ return {
         "debugpy",
         "java-debug-adapter",
         "java-test",
+        "vscode-spring-boot-tools",
 
         -- install any other package
         "tree-sitter-cli",

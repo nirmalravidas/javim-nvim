@@ -192,8 +192,17 @@ Mason's automatic package list includes:
 - `google-java-format`
 - `java-debug-adapter`
 - `java-test`
+- `vscode-spring-boot-tools` (Spring Boot `application.yml` and
+  `application.properties` language support)
 - `tree-sitter-cli`
 - `debugpy` (used for Python debugging, not Java)
+
+The Spring Boot language server provides Spring-specific completion and
+navigation in `application.yml` and `application.properties`. It is installed
+through Mason on first launch; allow Mason's automatic installation to finish,
+restart Neovim, then reopen the configuration file. The Spring Boot JDTLS
+extension is also added to project sessions for Java-side Spring support. Use
+`:checkhealth spring_boot` if the language server does not attach.
 
 JDTLS is intentionally not installed through Mason's moving `jdtls` package.
 The profile uses Eclipse JDTLS `1.63.0`, pinned to the official snapshot build
@@ -718,6 +727,7 @@ extension and a recognized test in the project.
   wrapper selection, project-root lookup, and long-running terminal launch.
 - `lua/plugins/java.lua`, `java-dap.lua`, and `astrolsp.lua`: Java LSP/DAP
   plugins and prevention of competing automatic JDTLS startup.
+- `lua/community.lua`: YAML and Spring Boot language support packs.
 - `lua/plugins/autopairs.lua`: loads automatic bracket and quote pairing when
   entering insert mode.
 - `lua/plugins/mason.lua`, `neo-tree.lua`, `none-ls.lua`, and

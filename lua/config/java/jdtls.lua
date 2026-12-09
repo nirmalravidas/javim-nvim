@@ -68,6 +68,7 @@ local function build_config(bufnr)
     local filename = vim.fn.fnamemodify(bundle, ":t")
     if bundle ~= "" and not vim.tbl_contains(excluded_bundles, filename) then table.insert(bundles, bundle) end
   end
+  vim.list_extend(bundles, require("spring_boot").java_extensions())
 
   return {
     cmd = { launcher, "--java-executable", java_executable, "-data", workspace_dir },
