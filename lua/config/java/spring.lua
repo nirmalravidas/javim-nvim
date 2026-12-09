@@ -8,6 +8,42 @@ local panel_buf
 local panel_win
 local source_buf
 local source_win
+local spring_terminal_keymaps = {}
+
+local function buffer_has_mapping(bufnr, mode, lhs)
+  local keycode = vim.api.nvim_replace_termcodes(lhs, true, true, true)
+  for _, mapping in ipairs(vim.api.nvim_buf_get_keymap(bufnr, mode)) do
+    if mapping.lhsrawalt == keycode or mapping.lhs:lower() == lhs:lower() then return true end
+  end
+  return false
+end
+
+local function clear_terminal_keymaps()
+  for _, mapping in ipairs(spring_terminal_keymaps) do
+    if vim.api.nvim_buf_is_valid(mapping.bufnr) then
+      for _, current in ipairs(vim.api.nvim_buf_get_keymap(mapping.bufnr, mapping.mode)) do
+        if current.lhsrawalt == vim.api.nvim_replace_termcodes("<C-q>", true, true, true)
+          and current.callback == M.toggle_terminal
+        then
+          vim.keymap.del(mapping.mode, "<C-q>", { buffer = mapping.bufnr })
+          break
+        end
+      end
+    end
+  end
+  spring_terminal_keymaps = {}
+end
+
+local function set_terminal_toggle_mapping(bufnr, mode)
+  if buffer_has_mapping(bufnr, mode, "<C-q>") then return end
+  vim.keymap.set(mode, "<C-q>", M.toggle_terminal, {
+    buffer = bufnr,
+    desc = "Spring Boot: hide/show run terminal",
+    nowait = true,
+    silent = true,
+  })
+  table.insert(spring_terminal_keymaps, { bufnr = bufnr, mode = mode })
+end
 
 local function build_tool(root)
   if vim.fn.filereadable(root .. "/pom.xml") == 1 then return "Maven" end
@@ -21,12 +57,14 @@ local function active_spring_run()
   if not spring_terminal or not spring_terminal.job_id then return false end
   if vim.fn.jobwait({ spring_terminal.job_id }, 0)[1] == -1 then return true end
   spring_terminal = nil
+  clear_terminal_keymaps()
   return false
 end
 
 local function dap_session() return require("dap").session() end
 
 function M.run()
+  local source_buf = vim.api.nvim_get_current_buf()
   local root = utils.project_root()
   local tool = build_tool(root)
   if not tool then
@@ -49,14 +87,17 @@ function M.run()
     terminal = gradle.run "bootRun"
   end
   if terminal then
+    clear_terminal_keymaps()
     spring_terminal = terminal
-    for _, mode in ipairs { "n", "t" } do
-      vim.keymap.set(mode, "<C-q>", M.toggle_terminal, {
-        buffer = terminal.bufnr,
-        desc = "Spring Boot: hide/show run terminal",
-        nowait = true,
-        silent = true,
-      })
+    set_terminal_toggle_mapping(source_buf, "n")
+    set_terminal_toggle_mapping(terminal.bufnr, "n")
+    set_terminal_toggle_mapping(terminal.bufnr, "t")
+
+    local on_exit = terminal.on_exit
+    terminal.on_exit = function(term, job_id, exit_code, name)
+      clear_terminal_keymaps()
+      if spring_terminal == term then spring_terminal = nil end
+      if on_exit then on_exit(term, job_id, exit_code, name) end
     end
   end
   return terminal
@@ -64,6 +105,7 @@ end
 
 function M.toggle_terminal()
   if not active_spring_run() then
+    clear_terminal_keymaps()
     vim.notify("No Spring Boot run terminal is active.", vim.log.levels.INFO)
     return
   end

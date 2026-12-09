@@ -489,9 +489,9 @@ or close it. `<Enter>` activates the action on the selected row.
 Run detects Maven from `pom.xml`; otherwise it detects Gradle from its build
 files. A project wrapper is preferred when present. Stop sends an interrupt to
 the tracked run process and uses a termination fallback if it does not exit.
-While the run terminal is focused, press `<C-q>` to hide or show it without
-stopping the application. You can also use `:JavaSpringTerminal` or
-`<Leader>jst` from another buffer.
+Press `<C-q>` in the run terminal or the Java buffer that started it to hide or
+show the terminal without stopping the application. You can also use
+`:JavaSpringTerminal` or `<Leader>jst` from another buffer.
 Debug requires a Java source buffer with JDTLS attached. JDTLS supplies the
 Java launch picker; select the Spring Boot main class if prompted. DAP UI opens
 when debugging starts and closes when the session ends. Java debug launches use
