@@ -1,8 +1,8 @@
 local M = {}
 
 local data_root = vim.fn.stdpath "data"
-local jdtls_version = "1.63.0"
-local jdtls_root = data_root .. "/jdtls/" .. jdtls_version
+local JDTLS_VERSION = "1.63.0"
+local jdtls_root = data_root .. "/jdtls/" .. JDTLS_VERSION
 local root_markers = {
   "pom.xml",
   "mvnw",
@@ -46,7 +46,7 @@ local function build_config(bufnr)
 
   local workspace_dir = data_root
     .. "/jdtls-workspaces/"
-    .. jdtls_version
+    .. JDTLS_VERSION
     .. "/"
     .. vim.fn.fnamemodify(root_dir, ":t")
     .. "-"
@@ -130,7 +130,7 @@ function M.status(bufnr)
     "JDTLS status: attached",
     "Client ID: " .. client.id,
     "Project root: " .. (client.config.root_dir or "unknown"),
-    "JDTLS version: " .. jdtls_version,
+    "JDTLS version: " .. JDTLS_VERSION,
     "Workspace: " .. (client.config.cmd and client.config.cmd[#client.config.cmd] or "unknown"),
   }
   vim.notify(table.concat(lines, "\n"), vim.log.levels.INFO)

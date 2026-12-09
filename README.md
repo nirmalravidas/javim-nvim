@@ -252,9 +252,11 @@ extension is also added to project sessions for Java-side Spring support. Use
 `:checkhealth spring_boot` if the language server does not attach.
 
 JDTLS is intentionally not installed through Mason's moving `jdtls` package.
-The profile uses Eclipse JDTLS `1.63.0`, pinned to the official snapshot build
-`202610191322`. It is installed outside Mason's package directory so Mason
-does not mistake a standalone versioned folder for a registered package.
+The profile always uses the explicitly pinned Eclipse JDTLS `1.63.0`
+installation, currently built as `202610191322`. It is installed outside
+Mason's package directory. The AstroCommunity Java pack is not enabled, so it
+cannot add another JDTLS startup configuration. Do not install or select
+Mason's `jdtls` package for this profile.
 
 Install the checksum-verified JDTLS build with:
 
@@ -276,36 +278,37 @@ selection are in `lua/config/java/jdtls.lua`.
 
 ### Selecting or upgrading the JDTLS version
 
-The active version is selected by `jdtls_version` in
+The active version is selected by `JDTLS_VERSION` in
 `lua/config/java/jdtls.lua`:
 
 ```lua
-local jdtls_version = "1.63.0"
-local jdtls_root = data_root .. "/jdtls/" .. jdtls_version
+local JDTLS_VERSION = "1.63.0"
+local jdtls_root = data_root .. "/jdtls/" .. JDTLS_VERSION
 ```
 
-When a newer stable JDTLS release is available, check Eclipse's official
-release notes and download page, and confirm it is compatible with the JDK
-running the language server. Do not assume a version number alone identifies a
-valid archive: use the exact published archive/build and verify its official
-SHA-256 checksum. Then:
+The default remains `1.63.0`; normal plugin updates do not change it. Upgrade
+only when you choose to, after confirming a stable release is available and
+works with the JDK running the language server. Do not assume a version number
+alone identifies a valid archive: use the exact official archive/build and
+verify its published SHA-256 checksum. To opt in:
 
 1. Update `version`, `build`, and `expected_sha256` in
    `scripts/install-jdtls.sh`. The archive URL is constructed from `version`
    and `build`.
-2. Set `jdtls_version` in `lua/config/java/jdtls.lua` to the same version.
-3. Run `./scripts/install-jdtls.sh`, then restart Neovim and check
-   `:JavaJdtlsStatus`.
+2. Set `JDTLS_VERSION` in `lua/config/java/jdtls.lua` to the same version.
+3. Run `./scripts/install-jdtls.sh`, restart Neovim, then check
+   `:JavaJdtlsStatus` and open a Java project.
 
 The old version is installed in its own directory, so keep it until the new
-release works and revert `jdtls_version` to roll back. Keep the standalone
+release works and restore `JDTLS_VERSION` to roll back. Keep the standalone
 install outside Mason's `packages` directory.
 
 JDTLS workspaces are version-scoped under
 `~/.local/share/java-development-nvim/jdtls-workspaces/`, so switching server
-versions does not reuse Eclipse workspace metadata. Keep the old workspace
-until you no longer need it; do not remove the whole `jdtls-workspaces`
-directory.
+versions does not reuse Eclipse workspace metadata. Keep the old workspace and
+installation until the upgraded version works. To roll back, restore
+`JDTLS_VERSION` to `1.63.0` and restart Neovim. Do not remove the whole
+`jdtls-workspaces` directory.
 
 </details>
 
@@ -841,7 +844,8 @@ extension and a recognized test in the project.
   wrapper selection, project-root lookup, and long-running terminal launch.
 - `lua/plugins/java.lua`, `java-dap.lua`, and `astrolsp.lua`: Java LSP/DAP
   plugins and prevention of competing automatic JDTLS startup.
-- `lua/community.lua`: YAML and Spring Boot language support packs.
+- `lua/community.lua`: YAML language support pack.
+- `lua/plugins/spring-boot.lua`: Spring Boot language server configuration.
 - `lua/plugins/autopairs.lua`: loads automatic bracket and quote pairing when
   entering insert mode.
 - `lua/plugins/mason.lua`, `neo-tree.lua`, `none-ls.lua`, and
