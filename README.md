@@ -13,8 +13,35 @@ are working. The pinned JDTLS 1.63.0 configuration was also smoke-tested with
 Neovim 0.12.7, JDK 25, and a minimal Maven project. Other operating systems and
 complete Java debugging/testing workflows have not been independently verified.
 
+## Table of Contents
+
+- [Installation](#installation)
+- [Optional `jvim` shell shortcut](#optional-jvim-shell-shortcut)
+- [Profile isolation](#profile-isolation)
+- [Uninstallation](#uninstallation)
+- [Requirements and installed tools](#requirements-and-installed-tools)
+  - [Selecting or upgrading the JDTLS version](#selecting-or-upgrading-the-jdtls-version)
+- [Java language features](#java-language-features)
+  - [Changing the Java version](#changing-the-java-version)
+- [Creating Java files](#creating-java-files)
+- [Java code generation and refactoring](#java-code-generation-and-refactoring)
+- [Maven, Gradle, and Spring Boot](#maven-gradle-and-spring-boot)
+- [Java workspace dashboard](#java-workspace-dashboard)
+- [Microservices workspace controller](#microservices-workspace-controller)
+- [Spring service lifecycle and logs](#spring-service-lifecycle-and-logs)
+- [Java tests and DAP status](#java-tests-and-dap-status)
+- [Docker and Docker Compose](#docker-and-docker-compose)
+- [Debugging and tests](#debugging-and-tests)
+- [Configuration map](#configuration-map)
+- [Maintenance and troubleshooting](#maintenance-and-troubleshooting)
+- [Verification status](#verification-status)
+- [License](#license)
+
 
 ## Installation
+
+<details>
+<summary>Show / hide section content</summary>
 
 ### 1. Check prerequisites
 
@@ -89,7 +116,12 @@ If you use custom `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, or
 directory under those roots instead of the default locations listed above.
 The JDTLS installer follows `XDG_DATA_HOME`.
 
+</details>
+
 ## Optional `jvim` shell shortcut
+
+<details>
+<summary>Show / hide section content</summary>
 
 After completing installation, you can add a short command to launch this
 profile. For Bash or Zsh, add this line to `~/.bashrc` or `~/.zshrc`:
@@ -129,7 +161,12 @@ jvim() {
 }
 ```
 
+</details>
+
 ## Profile isolation
+
+<details>
+<summary>Show / hide section content</summary>
 
 Start the profile with:
 
@@ -150,7 +187,12 @@ Mason packages, Lazy plugins, JDTLS workspaces, and IDE logs are stored under
 these paths. Java projects remain wherever you keep your projects; the IDE
 does not move them.
 
+</details>
+
 ## Uninstallation
+
+<details>
+<summary>Show / hide section content</summary>
 
 Close any Neovim sessions started with this profile. If you added the optional
 `jvim` alias or function, remove it from your shell startup file (`~/.bashrc`,
@@ -179,7 +221,12 @@ This does not delete your Java projects or uninstall system-wide tools such as
 Neovim, Java, Git, Maven, Gradle, or Docker. Remove those separately with your
 system's package manager only if you no longer use them.
 
+</details>
+
 ## Requirements and installed tools
+
+<details>
+<summary>Show / hide section content</summary>
 
 The setup uses Neovim, a JDK, and either Maven or Gradle for a project. Maven
 and Gradle wrapper scripts (`mvnw` and `gradlew`) are preferred when present;
@@ -224,23 +271,35 @@ SHA-256: b1f2abe0b3cccb462cf64fb4a5587c7d09df60cf8be7748b152cbd89d018bdc4
 ```
 
 If the profile data directory is removed, run the installer again. The
-profile's Java LSP setup is in `ftplugin/java.lua`.
+Java filetype hook is `ftplugin/java.lua`; JDTLS configuration and version
+selection are in `lua/config/java/jdtls.lua`.
 
 ### Selecting or upgrading the JDTLS version
 
-The active version is selected by `jdtls_version` in `ftplugin/java.lua`:
+The active version is selected by `jdtls_version` in
+`lua/config/java/jdtls.lua`:
 
 ```lua
 local jdtls_version = "1.63.0"
 local jdtls_root = data_root .. "/jdtls/" .. jdtls_version
 ```
 
-To upgrade, choose an official JDTLS build compatible with the JDK used to run
-the language server. Verify its published SHA-256, then update the version,
-build, archive URL, and checksum in `scripts/install-jdtls.sh`. Keep the
-standalone install outside Mason's `packages` directory. Update
-`jdtls_version` in `ftplugin/java.lua` to the same version, run the installer,
-and restart Neovim.
+When a newer stable JDTLS release is available, check Eclipse's official
+release notes and download page, and confirm it is compatible with the JDK
+running the language server. Do not assume a version number alone identifies a
+valid archive: use the exact published archive/build and verify its official
+SHA-256 checksum. Then:
+
+1. Update `version`, `build`, and `expected_sha256` in
+   `scripts/install-jdtls.sh`. The archive URL is constructed from `version`
+   and `build`.
+2. Set `jdtls_version` in `lua/config/java/jdtls.lua` to the same version.
+3. Run `./scripts/install-jdtls.sh`, then restart Neovim and check
+   `:JavaJdtlsStatus`.
+
+The old version is installed in its own directory, so keep it until the new
+release works and revert `jdtls_version` to roll back. Keep the standalone
+install outside Mason's `packages` directory.
 
 JDTLS workspaces are version-scoped under
 `~/.local/share/java-development-nvim/jdtls-workspaces/`, so switching server
@@ -248,7 +307,12 @@ versions does not reuse Eclipse workspace metadata. Keep the old workspace
 until you no longer need it; do not remove the whole `jdtls-workspaces`
 directory.
 
+</details>
+
 ## Java language features
+
+<details>
+<summary>Show / hide section content</summary>
 
 Opening a Java file inside a project starts `nvim-jdtls` when a project root
 is found. Root markers include `pom.xml`, Maven/Gradle wrapper scripts,
@@ -349,7 +413,12 @@ print(vim.inspect(vim.lsp.get_clients({ bufnr = 0 })))
 
 Also make sure the project's own build file targets the intended Java release.
 
+</details>
+
 ## Creating Java files
+
+<details>
+<summary>Show / hide section content</summary>
 
 Run `:JavaCreate` or press `<Leader>jn` (AstroNvim's default leader is
 `<Space>`). Choose one of these types:
@@ -375,7 +444,12 @@ Selecting a file uses that file's parent directory. The mapping is limited to
 Java source directories so files are not accidentally created elsewhere.
 Neo-tree's `<Space>` mapping is disabled to make this shortcut available.
 
+</details>
+
 ## Java code generation and refactoring
+
+<details>
+<summary>Show / hide section content</summary>
 
 These are JDTLS code actions: they require JDTLS to be attached, and the
 available actions depend on the class and cursor context.
@@ -404,7 +478,12 @@ mappings:
 | `<Leader>jf` | Format current Java buffer |
 | `<Leader>jb` | Reload JDTLS project configuration |
 
+</details>
+
 ## Maven, Gradle, and Spring Boot
+
+<details>
+<summary>Show / hide section content</summary>
 
 Finite Maven/Gradle goals run asynchronously in a floating output window. The
 runner captures stdout/stderr, reports the exit code, and parses common Maven
@@ -465,7 +544,12 @@ also been smoke-tested independently. A temporary Spring Boot application was
 started, its HTTP endpoint was checked, and the controller stopped the process.
 A real Spring Boot debug launch has not been independently verified end to end.
 
+</details>
+
 ## Java workspace dashboard
+
+<details>
+<summary>Show / hide section content</summary>
 
 Use `:JavaDashboard` or `<Leader>jv` to open a project dashboard with current
 JDTLS/DAP status, latest build result, test report totals, microservice process
@@ -474,7 +558,12 @@ and health state, and Docker Compose container status. Press `r` to refresh,
 status, `b` for latest build output, and `q` to close it. Compose status is
 read-only; it does not start containers.
 
+</details>
+
 ## Microservices workspace controller
+
+<details>
+<summary>Show / hide section content</summary>
 
 The microservices controller manages multiple Spring Boot services in the
 current workspace. It first reads
@@ -586,7 +675,12 @@ health check reports an error and does not start downstream services.
 External dependency TCP checks use Neovim's libuv socket support. HTTP
 dependency and service health checks require `curl`.
 
+</details>
+
 ## Spring service lifecycle and logs
+
+<details>
+<summary>Show / hide section content</summary>
 
 The microservices manifest may define Spring profiles, JVM arguments, and a
 log file:
@@ -624,7 +718,12 @@ Additional lifecycle commands:
 | `:JavaMicroservicesTestAll` | Run service tests sequentially |
 | `:JavaMicroservicesDebug [name]` | Attach DAP to a configured service |
 
+</details>
+
 ## Java tests and DAP status
+
+<details>
+<summary>Show / hide section content</summary>
 
 `:JavaTestRunAll` runs `test` in the current Maven or Gradle project using the
 captured build output and diagnostic quickfix integration. `:JavaTestResults`
@@ -652,7 +751,12 @@ The existing JDTLS test commands remain:
 DAP status and UI behavior are runtime-dependent on the Java DAP and Java test
 Mason packages and are not proof of an end-to-end debugging result.
 
+</details>
+
 ## Docker and Docker Compose
+
+<details>
+<summary>Show / hide section content</summary>
 
 The infrastructure commands detect `compose.yaml`, `compose.yml`,
 `docker-compose.yaml`, or `docker-compose.yml` and use Docker Compose v2 or
@@ -677,7 +781,12 @@ the Compose file. Use `:JavaDockerComposePs` to inspect actual container
 status. These commands do not start or stop containers unless an explicit
 Compose lifecycle command is run; `:JavaDockerComposePull` downloads images.
 
+</details>
+
 ## Debugging and tests
+
+<details>
+<summary>Show / hide section content</summary>
 
 Java DAP and DAP UI are configured with these mappings:
 
@@ -697,7 +806,12 @@ JDTLS test mappings are `<Leader>jtC` to run/debug the current test class and
 `<Leader>jtM` for the nearest test method. They depend on the Java test
 extension and a recognized test in the project.
 
+</details>
+
 ## Configuration map
+
+<details>
+<summary>Show / hide section content</summary>
 
 - `ftplugin/java.lua`: JDTLS executable, project root detection, isolated
   workspace, runtime settings, and debug/test bundles.
@@ -734,7 +848,12 @@ extension and a recognized test in the project.
   `treesitter.lua`: installed tools, folder-targeted file creation,
   formatting, and language parsers.
 
+</details>
+
 ## Maintenance and troubleshooting
+
+<details>
+<summary>Show / hide section content</summary>
 
 - `:Lazy` opens the plugin manager. `lazy-lock.json` records the plugin
   revisions used by this setup.
@@ -758,7 +877,12 @@ extension and a recognized test in the project.
   quickfix list parses common Java compiler diagnostics, but not every plugin
   or dependency-resolution error.
 
+</details>
+
 ## Verification status
+
+<details>
+<summary>Show / hide section content</summary>
 
 Verified so far:
 
@@ -791,8 +915,15 @@ Not yet independently verified end to end:
   debugging, and the real Spring Boot debug workflow.
 - Behavior on operating systems other than Linux.
 
+</details>
+
 ## License
+
+<details>
+<summary>Show / hide section content</summary>
 
 The configuration in this repository is licensed under the MIT License; see
 `LICENSE`. Third-party plugins, tools, and language servers retain their own
 licenses and notices.
+
+</details>
