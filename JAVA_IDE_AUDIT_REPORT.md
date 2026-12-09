@@ -30,7 +30,7 @@ The architecture is modular enough for incremental Java IDE work. However, UI, p
 - The service registry is manifest-based and separate from the Spring controller; there is no shared project/session/process model.
 - Infrastructure commands are direct Compose actions rather than a generalized container manager.
 
-The isolated profile is established by `NVIM_APPNAME=java-development-nvim` and Lazy/JDTLS data paths. The installer follows `XDG_DATA_HOME`.
+The isolated profile is established by `NVIM_APPNAME=javim-nvim` and Lazy/JDTLS data paths. The installer follows `XDG_DATA_HOME`.
 
 ## 3. Repository Structure Analysis
 

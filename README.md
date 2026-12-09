@@ -1,4 +1,4 @@
-# Java Development Neovim
+# javim-nvim
 
 An IntelliJ IDEA-inspired Java development IDE setup for Neovim users who want
 Java-focused tooling in a keyboard-driven, customizable editor. Built on an
@@ -71,10 +71,9 @@ back it up or choose another path first; do not overwrite an existing Neovim
 configuration:
 
 ```sh
-git clone https://github.com/nirmalravidas/java-development-nvim.git \
-  ~/.config/java-development-nvim
-rm -rf ~/.config/java-development-nvim/.git/
-cd ~/.config/java-development-nvim
+git clone https://github.com/nirmalravidas/javim-nvim.git \
+  ~/.config/javim-nvim
+cd ~/.config/javim-nvim
 ```
 
 ### 3. Install JDTLS
@@ -95,7 +94,7 @@ run the installer again.
 Start the isolated Neovim profile:
 
 ```sh
-NVIM_APPNAME=java-development-nvim nvim
+NVIM_APPNAME=javim-nvim nvim
 ```
 
 On first launch, Lazy.nvim and Mason install the configured plugins and tools.
@@ -105,14 +104,14 @@ root. To launch Neovim directly in a project:
 
 ```sh
 cd /path/to/your/java-project
-NVIM_APPNAME=java-development-nvim nvim .
+NVIM_APPNAME=javim-nvim nvim .
 ```
 
 After installation, you can use the optional `jvim` shell shortcut described
 below for a shorter launch command.
 
 If you use custom `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, or
-`XDG_CACHE_HOME` values, Neovim places the matching `java-development-nvim`
+`XDG_CACHE_HOME` values, Neovim places the matching `javim-nvim`
 directory under those roots instead of the default locations listed above.
 The JDTLS installer follows `XDG_DATA_HOME`.
 
@@ -127,7 +126,7 @@ After completing installation, you can add a short command to launch this
 profile. For Bash or Zsh, add this line to `~/.bashrc` or `~/.zshrc`:
 
 ```sh
-alias jvim='NVIM_APPNAME=java-development-nvim nvim'
+alias jvim='NVIM_APPNAME=javim-nvim nvim'
 ```
 
 Reload the file in the current shell (`source ~/.bashrc` or
@@ -147,7 +146,7 @@ For Fish, add this function to `~/.config/fish/config.fish`:
 
 ```fish
 function jvim
-    env NVIM_APPNAME=java-development-nvim nvim $argv
+    env NVIM_APPNAME=javim-nvim nvim $argv
 end
 ```
 
@@ -157,7 +156,7 @@ interactive startup file:
 
 ```sh
 jvim() {
-  NVIM_APPNAME=java-development-nvim nvim "$@"
+  NVIM_APPNAME=javim-nvim nvim "$@"
 }
 ```
 
@@ -171,17 +170,17 @@ jvim() {
 Start the profile with:
 
 ```sh
-NVIM_APPNAME=java-development-nvim nvim
+NVIM_APPNAME=javim-nvim nvim
 ```
 
 With that app name, Neovim uses these profile-specific directories:
 
 | Purpose | Directory |
 | --- | --- |
-| Configuration | `~/.config/java-development-nvim` |
-| Data and plugins | `~/.local/share/java-development-nvim` |
-| State and logs | `~/.local/state/java-development-nvim` |
-| Cache | `~/.cache/java-development-nvim` |
+| Configuration | `~/.config/javim-nvim` |
+| Data and plugins | `~/.local/share/javim-nvim` |
+| State and logs | `~/.local/state/javim-nvim` |
+| Cache | `~/.cache/javim-nvim` |
 
 Mason packages, Lazy plugins, JDTLS workspaces, and IDE logs are stored under
 these paths. Java projects remain wherever you keep your projects; the IDE
@@ -206,16 +205,16 @@ directories:
 
 ```sh
 rm -rf \
-  ~/.config/java-development-nvim \
-  ~/.local/share/java-development-nvim \
-  ~/.local/state/java-development-nvim \
-  ~/.cache/java-development-nvim
+  ~/.config/javim-nvim \
+  ~/.local/share/javim-nvim \
+  ~/.local/state/javim-nvim \
+  ~/.cache/javim-nvim
 ```
 
-These commands target only the isolated `java-development-nvim` profile
+These commands target only the isolated `javim-nvim` profile
 directories. If you use custom `XDG_CONFIG_HOME`, `XDG_DATA_HOME`,
 `XDG_STATE_HOME`, or `XDG_CACHE_HOME` values, remove the corresponding
-`java-development-nvim` directory under each of those roots instead.
+`javim-nvim` directory under each of those roots instead.
 
 This does not delete your Java projects or uninstall system-wide tools such as
 Neovim, Java, Git, Maven, Gradle, or Docker. Remove those separately with your
@@ -265,7 +264,7 @@ Install the checksum-verified JDTLS build with:
 ```
 
 The installer verifies the archive SHA-256 before extraction. It installs to
-`~/.local/share/java-development-nvim/jdtls/1.63.0`. The pinned archive is:
+`~/.local/share/javim-nvim/jdtls/1.63.0`. The pinned archive is:
 
 ```text
 https://download.eclipse.org/jdtls/snapshots/jdt-language-server-1.63.0-202610191322.tar.gz
@@ -304,7 +303,7 @@ release works and restore `JDTLS_VERSION` to roll back. Keep the standalone
 install outside Mason's `packages` directory.
 
 JDTLS workspaces are version-scoped under
-`~/.local/share/java-development-nvim/jdtls-workspaces/`, so switching server
+`~/.local/share/javim-nvim/jdtls-workspaces/`, so switching server
 versions does not reuse Eclipse workspace metadata. Keep the old workspace and
 installation until the upgraded version works. To roll back, restore
 `JDTLS_VERSION` to `1.63.0` and restart Neovim. Do not remove the whole
@@ -704,7 +703,7 @@ log file:
 ```
 
 Each service writes output to its configured log file, or to the profile's
-state directory at `java-development-nvim/services/<name>.log`. Use
+state directory at `services/<name>.log`. Use
 `:JavaMicroservicesLogs [name]` or press `o` in the microservices dashboard to
 open the log. Press `e` in the dashboard to select a configured Spring profile;
 if a running service uses that profile, it is restarted with the profile.
@@ -893,7 +892,7 @@ Verified so far:
 - On the author's setup, Java code generation and suggestions, the graphical
   Spring Boot controller, and the configured commands are working.
 - Neovim's config, data, state, and cache paths resolve to the isolated
-  `java-development-nvim` directories.
+  `javim-nvim` directories.
 - JDTLS 1.63.0 attaches to Java projects using JDK 25; the server version is
   pinned and its downloaded archive checksum is verified by the installer.
 - Java file-creation behavior and code-action filtering were tested.

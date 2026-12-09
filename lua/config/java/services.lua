@@ -341,7 +341,7 @@ local function launch_service(service)
     .. command
   local log_file = service.log_file
   if not log_file or log_file == "" then
-    local log_dir = vim.fn.stdpath("state") .. "/java-development-nvim/services"
+    local log_dir = vim.fn.stdpath("state") .. "/services"
     vim.fn.mkdir(log_dir, "p")
     log_file = log_dir .. "/" .. service.name:gsub("[^%w_.-]", "_") .. ".log"
   elseif not log_file:match("^/") then
@@ -852,7 +852,7 @@ function M.open_logs(name)
   if not log_file then
     log_file = service.log_file
     if not log_file or log_file == "" then
-      log_file = vim.fn.stdpath("state") .. "/java-development-nvim/services/"
+      log_file = vim.fn.stdpath("state") .. "/services/"
         .. service.name:gsub("[^%w_.-]", "_") .. ".log"
     elseif not log_file:match("^/") then
       log_file = service.path .. "/" .. log_file
