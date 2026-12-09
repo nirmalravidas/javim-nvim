@@ -1,21 +1,64 @@
 # Java IDE Audit Report
 
-Audit date: 2026-12-08
+Original audit date: 2026-12-08
 
-Repository state inspected: commit `fe532f24a332c5f86d781cb34d3c0f53a`, branch `main`
+Original repository state inspected: commit `fe532f24a332c5f86d781cb34d3c0f53a`, branch `main`
 
 The original audit was read-only; the report was subsequently updated after
 microservices, test/DAP status, and Docker Compose features were implemented.
 The implementation update did not install dependencies or start services.
 Read-only Lua syntax and command-registration checks passed.
+Sections describing the pre-implementation state are historical; use the
+current comparison below for the present configuration.
+
+## Current IDE Comparison (2026-12-09)
+
+Compared with the current configuration at commit `f751e17`:
+
+The status tables in this review describe the current source, not the original
+baseline. `IMPLEMENTED` means a source implementation exists; it does not by
+itself mean the workflow was exercised end to end. `PARTIAL` marks limited
+coverage, `CONFIGURED (runtime unverified)` means configuration exists without
+end-to-end evidence, `NOT VERIFIED` marks an evidence gap, and `MISSING` means
+no corresponding implementation was found.
+
+- `JavaDashboard` is implemented. It reports project-scoped JDTLS/DAP status,
+  build and test summaries, microservice state, and Docker Compose status.
+  Its contents are a refreshable snapshot, not a live IDE-wide service view.
+- The Spring controller supports run/debug/stop and terminal visibility.
+  `<C-q>` now toggles the run terminal from its terminal buffer and the buffer
+  that started it; temporary mappings are removed when the process exits.
+- Java DAP launch configurations now use `internalConsole` to avoid the
+  integrated-terminal launch timeout recorded in earlier local logs. Programs
+  that read interactive standard input need another terminal-based
+  configuration.
+- Dashboard JDTLS status now matches active clients by normalized project
+  root, rather than checking the temporary dashboard buffer.
+- Finite Maven/Gradle goals use an asynchronous output window, report exit
+  status, and parse common Java compiler diagnostics. The wrapper helper checks
+  executable permission and falls back to an executable system command.
+- The Snacks startup-dashboard override in `lua/plugins/user.lua` is still
+  disabled by the file's early return. This is separate from `JavaDashboard`.
+
+Verification is mixed: the latest changes passed Lua syntax and focused mock
+checks for project-root JDTLS status, DAP console override propagation, and
+Spring terminal keymap cleanup. Previously reviewed local runtime logs recorded
+Java debug terminal launch timeouts and a duplicate `org.objectweb.asm` bundle
+while loading JDTLS extensions; those log findings were not reproduced during
+this source-only review. The internal-console change has not yet been verified
+with a fresh end-to-end Spring debug session; Java test-extension loading also
+needs follow-up.
 
 ## 1. Executive Summary
 
 The project is a focused, modular AstroNvim Java profile rather than a complete Java IDE. In addition to its JDTLS, Java file creation, build-command, code-action, DAP-adapter, and Spring foundations, it now has initial microservices process controls, test report/status commands, and Docker Compose actions. The repository is also isolated to profile-specific XDG directories.
 
-The strongest evidence is configuration and implementation present in source. Several user-facing claims remain runtime-dependent and are conservatively marked `NOT VERIFIED`, especially JDTLS attachment in a real project, JUnit integration, DAP execution, and real Spring Boot debugging.
+The strongest evidence is configuration and implementation present in source.
+Earlier checks observed JDTLS attachment and Maven/JUnit smoke tests, but native
+Neovim/JDTLS test integration and the latest Spring DAP console change still
+need end-to-end verification.
 
-These additions are still partial integrations: service dependencies now have basic ordering and health gating, while health monitoring has no history or alert thresholds. Test results are summarized from XML rather than managed as live test sessions, Docker support is Compose-focused, and no cohesive IDE-wide dashboard exists. Runtime workflows remain environment-dependent and are not independently validated by this follow-up.
+These additions are still partial integrations: service dependencies have basic ordering and health gating, while health history is in-memory. Test results are summarized from XML rather than managed as live test sessions, Docker support is Compose-focused, and `JavaDashboard` provides a refreshable snapshot rather than a live IDE-wide view. Runtime workflows remain environment-dependent and are not independently validated end to end.
 
 ## 2. Existing Project Architecture
 
@@ -52,77 +95,61 @@ The isolated profile is established by `NVIM_APPNAME=javim-nvim` and Lazy/JDTLS 
 
 The repository is maintainable and has a first manifest-based multi-service workflow, but is not yet a full workspace or infrastructure manager.
 
-## 4. Feature Implementation Matrix
+## 4. Current Feature Implementation Matrix
 
-The matrix below records the original audit findings before the follow-up
-implementation. See the post-audit update for current status of the newly added
-features and corrections.
-
-| Feature | Status | Evidence / File | Limitation | Priority |
-| --- | --- | --- | --- | --- |
-| AstroNvim v7 + Lazy profile | FULLY IMPLEMENTED | `init.lua`, `lua/lazy_setup.lua` | No standalone/LazyVim adapter | P3 |
-| Java plugin/command/keymap loading | FULLY IMPLEMENTED | `lua/plugins/java.lua`, `lua/config/java/commands.lua`, `keymaps.lua` | Loading is tied to the nvim-jdtls plugin configuration | P2 |
-| Profile isolation | FULLY IMPLEMENTED | README, Neovim `stdpath()` and XDG behavior | Isolation depends on consistent `NVIM_APPNAME` usage | P2 |
-| XDG data handling | FULLY IMPLEMENTED | `scripts/install-jdtls.sh`, `ftplugin/java.lua` | JDTLS workspace paths are version/project scoped | P3 |
-| JDTLS pin and checksum installer | FULLY IMPLEMENTED | `scripts/install-jdtls.sh` | Fixed version/build/checksum requires manual update | P2 |
-| Single JDTLS startup path | FULLY IMPLEMENTED | `ftplugin/java.lua`, `lua/plugins/astrolsp.lua` | AstroLSP JDTLS handler is disabled; ftplugin starts JDTLS | P1 |
-| Java executable resolution | PARTIALLY IMPLEMENTED | `ftplugin/java.lua` | Single `JAVA_HOME`; no automatic runtime discovery beyond PATH | P2 |
-| Project root detection | FULLY IMPLEMENTED | `ftplugin/java.lua`, `lua/config/java/utils.lua` | Detection is marker-based and can select a parent/monorepo root | P2 |
-| Separate JDTLS workspace per project | FULLY IMPLEMENTED | `ftplugin/java.lua` | Name/hash collision risk is low but workspace cleanup is manual | P2 |
-| JDTLS completion/import/signature help | NOT VERIFIED | `ftplugin/java.lua` | Settings exist, but end-to-end completion was not independently tested | P2 |
-| Diagnostics and semantic tokens | NOT VERIFIED | `ftplugin/java.lua`, `lua/plugins/astrolsp.lua` | Configuration exists; actual diagnostics and semantic behavior need runtime verification | P2 |
-| Code lenses | PARTIALLY IMPLEMENTED | `ftplugin/java.lua`, AstroLSP codelens refresh | Implementation/reference lens settings exist; UI behavior needs runtime verification | P3 |
-| Go to definition/implementation/references/rename | NOT VERIFIED | JDTLS default capabilities plus code-lens settings | No project-specific test evidence | P2 |
-| Organize imports | PARTIALLY IMPLEMENTED | `lua/config/java/keymaps.lua` | Applies a source action but has no JDTLS-attached guard | P2 |
-| Formatting | PARTIALLY IMPLEMENTED | `none-ls.lua`, `astrolsp.lua`, `keymaps.lua` | google-java-format, JDTLS, and AstroLSP formatting may compete; format behavior is unverified | P2 |
-| Project reload | PARTIALLY IMPLEMENTED | Maven/Gradle reload and keymap | It executes `JdtUpdateConfig` if exposed but has little recovery validation | P2 |
-| JDTLS restart/recovery | MISSING (original baseline) | No lifecycle module existed at initial audit | Follow-up adds explicit restart/status; automatic recovery remains missing | P1 |
-| Java class/interface/enum/record/annotation creation | PARTIALLY IMPLEMENTED | `lua/config/java/files.lua`, Neo-tree integration | Source/set inference is limited and there are no custom annotations or records fields | P2 |
-| JUnit test file creation | PARTIALLY IMPLEMENTED | `lua/config/java/files.lua` | Creates JUnit Jupiter boilerplate only; no test framework selection | P2 |
-| Identifier/package validation | FULLY IMPLEMENTED | `lua/config/java/files.lua` | Unicode Java identifiers and package edge cases are not handled comprehensively | P3 |
-| Duplicate file protection | FULLY IMPLEMENTED | `lua/config/java/files.lua` | Race-safe exclusive creation is not guaranteed in concurrent editor processes | P3 |
-| Source-directory validation | FULLY IMPLEMENTED | `directory_context()` in `files.lua` | Only standard `src/main/java` and `src/test/java` layouts are supported | P2 |
-| Constructor generation | NOT VERIFIED | `lua/config/java/codegen.lua` | Depends on JDTLS and title filtering | P2 |
-| Getter/setter generation | NOT VERIFIED | `lua/config/java/codegen.lua` | Title filtering may miss localized or differently titled actions | P2 |
-| toString generation | NOT VERIFIED | `lua/config/java/codegen.lua` | Title filtering may miss JDTLS action variants | P2 |
-| equals/hashCode generation | NOT VERIFIED | `lua/config/java/codegen.lua` | Title filtering may miss JDTLS action variants | P2 |
-| Override/implement generation | NOT VERIFIED | `lua/config/java/codegen.lua` | Depends on JDTLS action titles and editor context | P2 |
-| Delegate generation | NOT VERIFIED | `lua/config/java/codegen.lua` | Depends on JDTLS action titles and editor context | P2 |
-| Extract variable/refactor | PARTIALLY IMPLEMENTED | `lua/config/java/keymaps.lua` | JDTLS APIs and context-dependent behavior are not independently verified | P2 |
-| Extract method/constant | PARTIALLY IMPLEMENTED | `lua/config/java/keymaps.lua` | Context selection and real runtime behavior are unverified | P2 |
-| Logger generation | MISSING | No implementation or command | Only a generic JDTLS code-action menu exists | P2 |
-| Maven commands | PARTIALLY IMPLEMENTED | `lua/config/java/maven.lua`, `commands.lua`, `build.lua` | Finite goals use async output; arbitrary Maven/plugin errors are not normalized | P1 |
-| Gradle commands | PARTIALLY IMPLEMENTED | `lua/config/java/gradle.lua`, `commands.lua`, `build.lua` | Finite tasks use async output; arbitrary Gradle/plugin errors are not normalized | P1 |
-| Wrapper detection | PARTIALLY IMPLEMENTED | `utils.lua` `find_executable()` | Now checks executable permission and resolves an installed fallback; still returns the fallback name if no system executable exists | P1 |
-| Floating build output | FULLY IMPLEMENTED | `lua/config/java/build.lua` | Only one finite build/test task can run at a time; Spring long-running tasks use ToggleTerm | P2 |
-| Build failure handling | PARTIALLY IMPLEMENTED | `lua/config/java/build.lua` | Maven/Gradle Java compiler diagnostics populate quickfix; other failures surface as exit status/output only | P2 |
-| Maven/Gradle reload | PARTIALLY IMPLEMENTED | build modules | Reload depends on `JdtUpdateConfig` and no confirmation that import completed | P2 |
-| Test execution | PARTIALLY IMPLEMENTED | Maven/Gradle test commands and JDTLS test keymaps | JDTLS test integration not independently verified end to end | P1 |
-| Spring build-tool detection | FULLY IMPLEMENTED | `spring.lua` `build_tool()` | Maven wins if both root markers exist | P2 |
-| Spring Run | PARTIALLY IMPLEMENTED | `spring.lua`, Maven/Gradle modules | Process lifecycle is implemented, but real applications are only partially verified | P1 |
-| Spring Debug | NOT VERIFIED | `spring.lua`, `java-dap.lua`, JDTLS bundles | Real launch uses DAP and the JDTLS picker; no independent end-to-end debug evidence | P1 |
-| Spring stop | PARTIALLY IMPLEMENTED | `spring.lua` `stop()` | Ctrl-C plus forced job stop exists, but process cleanup state is not modeled by a lifecycle callback | P1 |
-| Spring terminal visibility | FULLY IMPLEMENTED | `spring.lua` `toggle_terminal()` | Requires an active process and is limited to one terminal | P2 |
-| Spring floating controller | PARTIALLY IMPLEMENTED | `spring.lua` `open()` | Integrated for current project/run/DAP state but does not refresh live status or list services | P1 |
-| Application restart | MISSING | No implementation | Stop followed by run requires separate actions | P2 |
-| Application logs | MISSING | ToggleTerm exposes terminal output manually | No log capture/search/filter/export | P2 |
-| Application status/health | MISSING | No HTTP or process-health probe | The controller infers status only from process/job and DAP state | P1 |
-| Multiple Spring applications | MISSING | Module-global `spring_terminal` | Only one tracked terminal and no per-service identity | P1 |
-| DAP adapter installation | FULLY IMPLEMENTED | `lua/plugins/mason.lua`, JDTLS bundle glob | Installation state is runtime-dependent | P1 |
-| DAP UI | FULLY IMPLEMENTED | `lua/plugins/java-dap.lua` | DAP session lifecycle listeners close/open UI | P2 |
-| Breakpoints/continue/step/terminate/restart | PARTIALLY IMPLEMENTED | `lua/config/java/keymaps.lua` | Keymaps exist; actual stepping behavior is not independently verified | P1 |
-| Java main-class debugging | NOT VERIFIED | JDTLS DAP bundles plus `<Leader>jr` | Requires JDTLS-DAP launch provider and a real class/project | P1 |
-| JUnit class/method test integration | NOT VERIFIED | `<Leader>jtC`, `<Leader>jtM`, Mason `java-test` | Adapter loads are not sufficient proof of test discovery/execution | P1 |
+| Feature | Current status | Evidence | Current limitation |
+| --- | --- | --- | --- |
+| AstroNvim v7 profile and Lazy plugin loading | IMPLEMENTED | `init.lua`, `lua/lazy_setup.lua`, `lua/plugins/` | No LazyVim or standalone-Neovim adapter |
+| Java commands and keymaps | IMPLEMENTED | `lua/plugins/java.lua`, `commands.lua`, `keymaps.lua` | Registration is tied to loading `nvim-jdtls` |
+| Profile/XDG isolation | IMPLEMENTED | README, installer, Neovim data/state paths | Requires consistent `NVIM_APPNAME=javim-nvim` use |
+| Pinned JDTLS and checksum installer | IMPLEMENTED | `scripts/install-jdtls.sh`, `jdtls.lua` | Version/build/checksum updates are manual |
+| JDTLS startup and per-project workspace | IMPLEMENTED | `ftplugin/java.lua`, `jdtls.lua` | Marker-based root selection; workspace cleanup is manual |
+| Java runtime selection | PARTIAL | `JAVA_HOME` or `PATH` Java and JavaSE-25 default | No per-project JDK/toolchain discovery |
+| JDTLS restart and status commands | PARTIAL | `JavaJdtlsRestart`, `JavaJdtlsStatus`, `jdtls.lua` | Manual only; restart not recently verified on a live server; no automatic recovery |
+| JDTLS extension bundles | NOT VERIFIED (previous warning) | `jdtls.lua` discovers java-debug and java-test jars | Earlier local log reported duplicate ASM bundle; not freshly reproduced in this source-only review |
+| Completion, import suggestions, signature help, diagnostics, semantic tokens | CONFIGURED (runtime unverified) | `jdtls.lua`, `astrolsp.lua` | Depends on an imported/attached JDTLS project; no current end-to-end test |
+| Code lenses and navigation/refactoring via LSP | PARTIAL | JDTLS settings, AstroLSP and Neovim LSP APIs | Project-level behavior is not comprehensively verified |
+| Organize imports and formatting | PARTIAL | `keymaps.lua`, none-ls google-java-format, AstroLSP | Formatting providers may overlap; runtime result is unverified |
+| Maven/Gradle project-root detection | PARTIAL | `utils.lua`, build modules | Marker search can select a parent/monorepo root rather than intended module |
+| Java class/interface/enum/record/annotation creation | PARTIAL | `files.lua`, `JavaCreate`, Neo-tree mapping | Standard Maven/Gradle source paths only; record templates are not checked against the project's Java target |
+| JUnit test-file creation | PARTIAL | `files.lua` | JUnit Jupiter template only; no framework selection |
+| Java identifier/package validation | PARTIAL | `files.lua` | ASCII-oriented validation rejects some valid Unicode identifiers |
+| Duplicate Java-file protection | IMPLEMENTED | Exclusive `vim.uv.fs_open(..., "wx", ...)` | Filesystem write/close errors are reported; no multi-file transaction |
+| Constructor/accessor/toString/equals/override/delegate/logger actions | PARTIAL | `codegen.lua`, `commands.lua` | JDTLS title-filtered code actions; availability depends on context/server version |
+| Maven/Gradle finite-goal execution | PARTIAL | `maven.lua`, `gradle.lua`, `build.lua` | One finite build runs at a time; non-compiler failures are not structured |
+| Wrapper/system executable resolution | IMPLEMENTED | `utils.lua` `find_executable()` | Uses executable wrapper then executable PATH fallback |
+| Build output, cancellation, exit status, compiler quickfix | PARTIAL | `build.lua` | Common Java compiler formats are parsed; other failures remain text output |
+| Maven/Gradle JDTLS reload | PARTIAL | `maven.lua`, `gradle.lua` | Invokes `JdtUpdateConfig`; does not confirm import completion |
+| Maven/Gradle test execution and report explorer | PARTIAL | `tests.lua`, `JavaTestExplorer` | XML-report-backed; native JDTLS test discovery/debug is not verified |
+| Workspace test execution | PARTIAL | `JavaMicroservicesTestAll`, `tests.lua` | Runs services sequentially; no service fixture startup/teardown |
+| Spring run/debug/stop | PARTIAL | `spring.lua`, Maven/Gradle modules, `jdtls.lua` | Latest internal-console DAP path has not had a fresh end-to-end run |
+| Spring controller and terminal visibility | IMPLEMENTED | `spring.lua`, `JavaSpringController`, `<C-q>` mappings | One standalone run terminal; panel is a snapshot, not live service manager |
+| Standalone Spring restart and HTTP health | MISSING | No corresponding controller operation/probe | Managed microservice services have separate restart/health support |
+| Managed service lifecycle, profiles, env/JVM args, logs, health | PARTIAL | `services.lua`, manifest commands | In-memory state; basic text log file; runtime workflows need project verification |
+| DAP adapter setup and DAP UI | IMPLEMENTED | Mason ensure-install, `java-dap.lua` | Package installation and actual session behavior remain environment-dependent |
+| Java breakpoints, stepping, continue, terminate, restart | PARTIAL | `keymaps.lua`, nvim-dap | Keymaps/configuration exist; no comprehensive live debugging test |
+| Remote microservice DAP attach | PARTIAL | `services.lua`, `JavaMicroservicesDebug` | One configured service/session at a time; service must enable JDWP |
+| Java workspace dashboard | PARTIAL | `dashboard.lua`, `JavaDashboard` | Manual refresh; snapshot, not continuously event-driven |
+| Docker Compose controls/status | PARTIAL | `infrastructure.lua`, Compose commands | Compose-focused; no general container/image manager |
+| Snacks startup dashboard override | MISSING (inactive) | `lua/plugins/user.lua` returns `{}` before plugin spec | Custom startup logo/dashboard is not loaded |
 
 ## 5. Java and JDTLS Audit
 
 ### Startup
 
-`ftplugin/java.lua` performs project-root detection, Java executable resolution, workspace calculation, bundle discovery, and `jdtls.start_or_attach`. AstroLSP disables the `jdtls` handler, so the repository has one intended startup path. This is a good architectural decision and avoids an obvious competing automatic startup.
+`ftplugin/java.lua` delegates startup to `config.java.jdtls.start()`. That
+module detects the project root, resolves Java, calculates a per-project
+workspace, discovers bundles, validates the JDTLS launcher, and calls
+`jdtls.start_or_attach`. AstroLSP disables the `jdtls` handler, so there is one
+intended startup path.
 
 ### Bundles
 
 The debug bundle is discovered from the Mason package path. Test bundles are discovered from the Mason `java-test` package and explicitly exclude the runner-with-dependencies and JaCoCo agent jars. A missing or malformed package is not handled with installation guidance inside Lua.
+Previously reviewed local JDTLS logs reported a duplicate
+`org.objectweb.asm` 9.10.1 bundle while loading extensions. The Java debug
+adapter had still emitted launch events, but the test/extension bundle set
+needs investigation if the warning persists.
 
 ### Runtime support
 
@@ -134,7 +161,9 @@ Completion, guesses, import suggestions, signature help, implementation/referenc
 
 ### Error handling
 
-Missing root, missing Java executable, and invalid `JAVA_HOME` produce notifications. Missing JDTLS or an incomplete launcher is not guarded inside `ftplugin/java.lua`; `require "jdtls"` and the launcher use assumed plugin/install state.
+Missing Java, invalid `JAVA_HOME`, missing JDTLS plugin, and a missing
+non-executable launcher are reported by `config.java.jdtls`. Missing extension
+jars do not currently receive equivalent targeted installation guidance.
 
 ## 6. Code Generation and Refactoring Audit
 
@@ -148,9 +177,15 @@ Limitations include:
 - The JUnit template is JUnit Jupiter-specific.
 - Package inference does not parse module declarations or build-file custom package conventions.
 - Unicode identifier validation is simplistic.
-- Concurrent duplicate creation is protected only by exclusive file open, not by transaction or pre-write locking.
 
-The code-generation commands are title-based JDTLS code-action filters. They are meaningful integrations but do not prove a command works for every JDTLS version/context. Extract variable, method, and constant call JDTLS APIs directly. The original audit found logger generation absent; it is now partially implemented as a context-dependent JDTLS action filter, as noted in the post-audit update.
+File creation uses exclusive `wx` open, preventing a second process from
+creating the same path; write/close failures are reported.
+
+The code-generation commands are title-based JDTLS code-action filters. They
+are meaningful integrations but do not prove a command works for every JDTLS
+version/context. Extract variable, method, and constant call JDTLS APIs
+directly. Logger generation is partially implemented as a context-dependent
+JDTLS action filter.
 
 ## 7. Maven and Gradle Audit
 
@@ -159,13 +194,17 @@ Both build modules:
 - detect the nearest project root,
 - detect a project wrapper,
 - fall back to a system executable,
-- execute through a floating ToggleTerm terminal,
+- execute finite Maven/Gradle goals through an asynchronous floating output
+  window; long-running Spring `run`/Gradle `bootRun` tasks use ToggleTerm,
 - expose reload commands for JDTLS,
 - expose clean, compile/test/package/install or tasks/build/test/clean operations.
 
-The wrapper implementation is not fully reliable: `find_executable` tests readability, not executable permission, and does not fall back to system Maven/Gradle if a wrapper exists but cannot execute. It also does not verify that an executable exists on `PATH`.
-
-Gradle task discovery is only `gradle tasks`; there is no parsed task index or task runner. Build output is visible, but no structured failure parsing, build result state, test summary, or project reload lifecycle is maintained.
+`find_executable` checks whether the wrapper is executable, then resolves an
+executable system fallback; it reports an error if neither is available. The
+build runner records exit status and parses common Maven/Gradle Java compiler
+diagnostics into quickfix. Other build failures remain visible in output but
+are not normalized into structured diagnostics. Gradle task discovery remains
+the generic `gradle tasks` command, not a parsed task index.
 
 ## 8. Spring Boot Audit
 
@@ -176,103 +215,111 @@ The Spring module has real process and DAP coordination:
 - tracks a ToggleTerm terminal job,
 - blocks run/debug while another mode is active,
 - sends Ctrl-C and a job-stop fallback,
-- exposes terminal hide/show,
+- exposes terminal hide/show with `<C-q>` from the terminal and launch buffer,
 - opens a floating controller,
 - calls `dap.continue()` for the JDTLS launch picker,
+- configures Java launch configurations to use the internal DAP console after
+  integrated-terminal launch timeouts were observed,
 - closes/opens DAP UI through plugin listeners.
 
 Limitations:
 
 - process state is global and single-instance,
-- stop does not wait for a confirmed exit,
-- no restart operation exists,
-- no application logs/service model exists,
-- no HTTP health probe exists,
+- stop requests an interrupt and uses a delayed force-stop fallback; it does
+  not await a confirmed exit,
+- the standalone controller has no restart action or HTTP health probe,
+- logs are exposed through ToggleTerm, without structured search/filter,
 - no main-class scanning is implemented; it delegates discovery to DAP/JDTLS,
-- no per-service ports or environment variables are modeled,
+- standalone run configuration does not model per-service ports or
+  environment variables; the separate microservices manifest supports
+  profiles, environment variables, JVM arguments, health URLs, and debug ports,
 - the controller is a snapshot-style action panel, not a live dashboard,
 - multiple Spring applications cannot be started independently.
 
-The real Spring debug workflow and JDTLS test integration are not independently verified.
+Previously reviewed local logs recorded integrated-terminal launch timeouts,
+along with a successful terminal launch in an earlier attempt. The current
+`internalConsole` override was syntax- and mock-checked but has not yet been
+verified by a fresh end-to-end Spring debug session. JDTLS test integration
+remains unverified.
 
 ## 9. Debugging and Testing Audit
 
 DAP UI, Mason adapter packages, JDTLS debug/test bundle discovery, breakpoint controls, stepping controls, and test keymaps are present.
 
-The configuration is stronger than a pure install guide, but it does not establish end-to-end debugging or testing. Test class/method APIs depend on JDTLS test bundles and project test recognition. DAP launch depends on JDTLS and the Java launch provider.
+The configuration is stronger than a pure install guide, but it does not
+establish end-to-end debugging or testing. `JavaTestExplorer` summarizes
+Surefire/Failsafe/Gradle XML reports and supports targeted reruns; it is not
+live test discovery. Test class/method APIs depend on JDTLS test bundles and
+project recognition. DAP launch depends on JDTLS and the Java launch provider.
 
 Missing or weak areas include:
 
-- no test discovery/status model,
-- no test output tree,
-- no test result actions beyond JDTLS methods,
-- no test configuration selection,
-- no Spring Boot profile/port/debug configuration,
+- no live JDTLS-backed test discovery or watch mode,
+- no live per-test result tree from the Java test adapter,
+- no Spring profile/port selection in the standalone controller,
 - no verified DAP attach workflow,
 - no session restart state beyond the generic DAP restart command.
 
 ## 10. Microservices Capability Audit
 
-The matrix in this section records the pre-implementation baseline. Current
-partial implementation status is listed under "Post-Audit Implementation
-Update".
+This is the current source-status matrix, not the original audit baseline.
+“PARTIAL” means a useful subset exists; declared manifest metadata is not
+automatic discovery or source analysis.
 
-| Capability | Status | Evidence / File | Limitation | Missing Components | Estimated Complexity |
-| --- | --- | --- | --- | --- | --- |
-| Multi-service project detection | MISSING | No service/workspace manifest or scanner | Generic JDTLS project roots do not identify services | service/workspace manifest and recursive module scanner | High |
-| Microservices workspace management | MISSING | No module | No shared workspace state | workspace registry and service switcher | High |
-| Service registry/discovery | MISSING | No Eureka/Consul/Kubernetes integration | Spring dependencies do not imply service discovery support | registry configuration and discovery provider model | High |
-| Service dependency management | MISSING | No dependency model | No implementation dependencies exist | service manifest with dependencies/profiles | High |
-| Dependency graph | MISSING | No graph parser or UI | Maven/Gradle graphs are build graphs, not runtime service graphs | graph parser, model, and visualization | High |
-| Independent service execution | MISSING | Spring module tracks one global terminal | Cannot start two services independently | per-service process registry | High |
-| Start all services | MISSING | No orchestrator | Generic terminal commands cannot coordinate startup | service ordering and batch execution | High |
-| Stop all services | MISSING | `spring.stop()` stops only current DAP/run | No service set | batch lifecycle controller | Medium |
-| Restart individual service | MISSING | No restart operation | Run/stop are separate | process lifecycle state machine | Medium |
-| Service-specific terminals | MISSING | Terminal helper creates generic float terminals | No persistent service identity | terminal registry | Medium |
-| Service-specific logs | MISSING | ToggleTerm output only | No capture or ownership | log provider, capture, filtering | Medium |
-| Health monitoring | MISSING | No probe implementation | Status means process/job state only | health endpoint/polling model | High |
-| Port conflict detection | MISSING | No port model or scanner | No conflict check before run | port registry and process/OS probe | Medium |
-| Environment variable management | MISSING | No environment config | Process inherits editor environment | profile/environment store | Medium |
-| Per-service configuration | MISSING | No service model | Spring properties remain project-owned | service manifest and profile selection | High |
-| Shared configuration | MISSING | No Spring Cloud Config integration | No Config Server awareness | shared-config provider model | High |
-| API Gateway awareness | MISSING | No gateway detection | Generic Spring app detection only | gateway role/route model | High |
-| Docker integration | MISSING | No Docker commands/modules | Host Docker presence is irrelevant | Docker CLI abstraction | High |
-| Docker Compose integration | MISSING | No Compose parser/runner | No service composition awareness | Compose model and lifecycle commands | High |
-| Database-per-service awareness | MISSING | No datasource inventory | Project files are not scanned | datasource/service manifest | Medium |
-| Kafka integration | MISSING | No Kafka module | Kafka libraries/config are project-owned | broker lifecycle and topic awareness | High |
-| RabbitMQ integration | MISSING | No RabbitMQ module | RabbitMQ libraries/config are project-owned | broker lifecycle and queue awareness | High |
-| Redis integration | MISSING | No Redis module | Redis libraries/config are project-owned | Redis lifecycle and health model | High |
-| Inter-service communication awareness | MISSING | No URL/client/discovery parser | Generic Java code is not analyzed | communication inventory/graph | High |
-| Distributed debugging | MISSING | DAP has only local session support | No service endpoints or multi-process launch model | distributed attach/orchestration | High |
-| Multi-service test execution | MISSING | No test orchestration | Maven/Gradle test commands operate on one root | aggregate test runner and manifest | High |
-| Service dependency visualization | MISSING | No graph/UI | No service model to visualize | graph model and renderer | High |
-| Service status dashboard | MISSING | No service dashboard | Spring controller is one-project snapshot UI | live status registry and dashboard | High |
+| Capability | Current status | Evidence | Current limitation |
+| --- | --- | --- | --- |
+| Service/workspace detection | PARTIAL | `services.lua` reads a manifest or scans immediate child directories for Spring Maven/Gradle projects | No recursive module scan; heuristic may miss nonstandard layouts |
+| Workspace management | PARTIAL | One manifest-backed workspace, reload command, project-root snapshot | No multi-workspace manager or coordinated workspace switching |
+| Live Eureka/Consul/Kubernetes discovery | MISSING | `discovery`/`registry` fields are accepted as metadata | No provider client, registration, lookup, or subscription |
+| Service dependency management | PARTIAL | `dependsOn`, topological start, reverse-order stop, unknown/cycle checks | Services already started remain running if a later service fails |
+| Dependency/communication graph | PARTIAL | Dashboard renders declared `dependsOn`, `callsServices`, external edges | No graph engine or source-derived communication analysis |
+| Independent service execution | IMPLEMENTED | Per-service process/terminal registry in `services.lua` | Source implementation exists; real multi-service runtime was not exercised in this review |
+| Start/stop/restart one or all | IMPLEMENTED | `JavaMicroservicesStart*`, `Stop*`, `Restart*`; dependency-aware sequencing | Interrupt then force-stop; failed startup does not roll back previously started dependencies |
+| Service-specific terminals | IMPLEMENTED | ToggleTerm terminal keyed by service name, with terminal toggle command | Runtime behavior depends on ToggleTerm and service process |
+| Service-specific logs | PARTIAL | Output is appended with `tee` to per-service log files; `JavaMicroservicesLogs` opens the file | Plain text, no rotation/tail/filter UI or structured log parsing |
+| Health monitoring | PARTIAL | `healthUrl` polling with `curl`, thresholds, startup wait, in-memory transitions | Without URL, “Running” means process alive; history is session-only |
+| External dependency gates | PARTIAL | TCP host/port checks and HTTP URL checks before start | Checks reachability only, not service-level readiness semantics |
+| Port conflict detection | PARTIAL | Checks explicitly configured ports against Linux `/proc/net/tcp*` | Linux-specific, best-effort, and subject to race after check |
+| Environment variables/profiles/JVM args | PARTIAL | Manifest `env`, `profiles`, `jvmArgs`; per-service launch environment | No secrets manager; profile selection/state is not persisted |
+| Per-service configuration | PARTIAL | Manifest supports path, build, command, port, health, profile, logs, debug | No schema/version migration or project configuration UI beyond the controller |
+| Shared configuration / Config Server | MISSING | No client or provider integration | No Config Server discovery or configuration synchronization |
+| API Gateway awareness | PARTIAL | `role`/`gateway` manifest metadata | No gateway detection, route parsing, or traffic view |
+| Docker CLI integration | PARTIAL | Docker availability and Compose commands in `infrastructure.lua` | No general container/image manager |
+| Docker Compose support | PARTIAL | Compose v1/v2 detection; up/down/restart/ps/logs/pull; status snapshot | Filename detection only; not a full Compose model/parser |
+| Database-per-service inventory | PARTIAL | Compose file text scan recognizes common database names | Heuristic only; no datasource-to-service mapping |
+| Kafka/RabbitMQ/Redis awareness | PARTIAL | Generic Compose commands can manage declared containers; status scan recognizes names | No specialized broker lifecycle, topic/queue, or health integration |
+| Inter-service communication awareness | PARTIAL | Manifest `callsServices` and `discovery` metadata | No Java client/URL/discovery parser |
+| Remote/distributed debugging | PARTIAL | Configured JDWP attach per service via `JavaMicroservicesDebug` | One DAP session at a time; no coordinated multi-service launch/session UI |
+| Multi-service test execution | PARTIAL | `JavaMicroservicesTestAll` runs each service test goal sequentially | No automatic service fixture startup/teardown; report discovery remains XML-based |
+| Service dependency visualization | PARTIAL | Text graph in `JavaDashboard` | Displays only declared edges; no interactive graph or inferred dependencies |
+| Service status dashboard | PARTIAL | Microservices controller and refreshable `JavaDashboard` | Health polling updates the controller while open; the workspace dashboard is manually refreshed and there is no unified event-driven view |
 
-The existing architecture could support microservices incrementally. Recommended extension points are a new workspace/service registry, process manager, manifest parser, status provider, and dashboard. No major rewrite is required for the first phase, but a single Spring terminal global is inadequate as a foundation without generalization.
+The standalone Spring controller remains single-process; the separate
+microservices controller supplies the per-service registry. These are distinct
+workflows, not one shared process/session model.
 
 ## 11. Docker and Infrastructure Audit
 
-The findings below describe the pre-implementation baseline. The later
-Compose controls add partial project-level integration, not general Docker
-management.
-
-| Capability | Status | Evidence / Limitation |
-| --- | --- | --- |
-| Docker CLI integration | MISSING | No Docker command/module; host Docker installation is not project integration |
-| Docker Compose support | MISSING | No Compose parser, runner, or lifecycle UI |
-| Container lifecycle | MISSING | No start/stop/restart/remove implementation |
-| Container logs/status | MISSING | No Docker inspection or log capture |
-| Image management | MISSING | No image list/build/pull/remove implementation |
-| Database containers | MISSING | No database container model |
-| Redis | MISSING | No Redis container/infrastructure model |
-| Kafka | MISSING | No Kafka container/infrastructure model |
-| RabbitMQ | MISSING | No RabbitMQ container/infrastructure model |
-| Infrastructure dashboard | MISSING | No infrastructure status source or UI |
-| Environment configuration | MISSING | No `.env` or Compose environment integration |
+| Capability | Current status | Evidence | Current limitation |
+| --- | --- | --- | --- |
+| Docker availability | IMPLEMENTED | `docker` executable check in `infrastructure.lua` | Reports availability; does not manage arbitrary Docker resources |
+| Compose CLI/file detection | PARTIAL | Detects Compose v1/v2 and four conventional filenames at project root | No recursive file search or Compose configuration parser |
+| Compose lifecycle | PARTIAL | Up, down, restart, status, logs, and pull commands | Delegates to Compose in ToggleTerm; no individual container controls |
+| Container status | PARTIAL | `compose ps --format json` parsed into a snapshot | CLI output/version dependent; manual refresh and no history |
+| Compose logs | PARTIAL | `compose logs --tail=500 --follow` | Interactive terminal output only; no query/filter/export layer |
+| Image management | PARTIAL | Compose image pull | No image listing, build, prune, or per-image operations |
+| Database/Redis/Kafka/RabbitMQ awareness | PARTIAL | Heuristic text scan of Compose file; generic Compose commands can manage declared services | No service mapping, specialized controls, or broker/database health model |
+| `.env` and Compose environment | PARTIAL | Native Compose commands honor Compose's own environment behavior | IDE does not inspect/edit environment configuration or manage secrets |
+| Infrastructure dashboard | PARTIAL | Compose status appears in `JavaDashboard` and `JavaDockerStatus` | Snapshot only; not a generalized infrastructure manager |
 
 ## 12. Dashboard and UI Audit
 
-The project has no integrated IDE-style dashboard. AstroNvim provides ordinary editor UI and a floating Spring Boot controller. The example dashboard in `lua/plugins/user.lua` is inactive because the file begins with `if true then return {} end`.
+`JavaDashboard` provides a refreshable workspace snapshot of JDTLS/DAP,
+build/test reports, microservice state, and Docker Compose status. It is not a
+live event-driven dashboard. AstroNvim also provides ordinary editor UI and a
+floating Spring Boot controller. Separately, the Snacks startup-dashboard
+override in `lua/plugins/user.lua` remains inactive because the file begins
+with `if true then return {} end`.
 
 Existing UI components:
 
@@ -283,13 +330,19 @@ Existing UI components:
 - ToggleTerm,
 - standard AstroNvim status/tab UI.
 
-Missing dashboard elements include project/runtime/build/JDTLS status, run application inventory, service health, test status, debug status, quick actions, and live refresh. The UI is a collection of independent floats and commands rather than one cohesive IDE surface.
+Remaining gaps include automatic runtime selection, live process updates, and
+source-derived service relationships. The UI combines independent floats and
+commands with the refreshable workspace snapshot; it is not a fully cohesive
+or continuously updated IDE surface.
 
 ## 13. Compatibility and Isolation Audit
 
 ### AstroNvim/Neovim
 
 The setup targets AstroNvim v7 and Neovim 0.12.7. The README reports smoke-testing on 0.12.7. Lua syntax passed, but a live Neovim/plugin startup was not safe to execute for this audit because it could create plugin state or install dependencies.
+That statement describes the original 2026-12-08 audit. The 2026-12-09
+comparison reviewed existing JDTLS/DAP logs and ran headless tests, but did not
+start another live Spring application.
 
 ### JDK
 
@@ -297,7 +350,9 @@ JDTLS is pinned and launched with JDK 25, while README documents manually adding
 
 ### Maven/Gradle
 
-Both build files and wrappers are recognized for root detection. Maven and Gradle modules require a single root. Maven wrapper permission handling and Gradle multi-project task discovery are not robust.
+Both build files and wrappers are recognized for root detection. Maven and
+Gradle commands operate on the selected project root; multi-module task
+selection and richer Gradle task discovery remain limited.
 
 ### Isolation
 
@@ -319,55 +374,60 @@ No adapter or compatibility shim exists.
 - JDTLS pinning/checksum installation.
 - ASTROLSP JDTLS handler disable and ftplugin startup path.
 - Java file and JUnit creation command names.
-- Maven/Gradle command names and wrapper preference claim.
+- Maven/Gradle commands, executable-wrapper preference, and system fallback.
 - Spring controller and terminal commands.
 - Debug and test keymaps.
 - Mason package list and standalone JDTLS installation.
+- Workspace dashboard JDTLS/DAP status and internal-console behavior.
 
 ### Incomplete documentation
 
-- Wrapper permissions: README says wrappers are preferred but does not state that readable-but-not-executable wrappers are not handled or that fallback is absent.
 - JDTLS runtime support: manual JDK 21 configuration is documented, but automatic project-specific JDK selection is not.
 - DAP/test status is clearly marked unverified.
-- Spring run/stop behavior is partially verified, not proven across shell/process variants.
+- Spring debug now documents the internal-console behavior and its stdin
+  limitation; the updated launch path still needs end-to-end verification.
+- Spring terminal toggle documentation matches the terminal and launch-buffer
+  `<C-q>` mappings.
 - Format-on-save may involve both none-ls and JDTLS formatter capabilities.
 
 ### Outdated or overstated documentation
 
 - README's claim that "Java code generation and suggestions ... are working" is stronger than end-to-end evidence for all code actions.
-- "The configured commands are working" is not established for every command under every wrapper/build layout.
-- "JDTLS workspaces are separate per project" is implemented.
-- "JDTLS status" is not exposed by a dashboard.
+- The introductory "configured commands are working" claim is not evidence
+  that every command works under every build layout.
 
 ### Features documented but missing or weak
 
-- Restart Spring application: missing.
-- Application health/log/status: missing.
+- Standalone Spring application restart and HTTP health status: missing.
+- Standalone Spring controller logs: ToggleTerm output only; managed services have per-service plain-text logs.
 - Gradle task discovery beyond a generic `tasks` command: missing.
-- JDTLS restart/recovery: missing.
-- Logger generation: missing.
-- Microservices features: absent.
-- Docker/infrastructure features: absent.
-- Integrated dashboard: absent.
+- Automatic JDTLS crash recovery is missing; manual restart/status commands exist.
+- Logger generation is a context-dependent JDTLS code-action filter.
+- Microservice and Docker Compose workflows are present but partial.
+- The workspace dashboard is a refreshable snapshot, not live monitoring.
 
-### Implemented features missing from documentation
+### Implemented features covered by the current README
 
 - Java test command keymaps are documented.
 - Neo-tree Java creation mapping is documented.
 - Extract variable/method/constant keymaps are documented.
 - DAP UI open/close behavior is partially documented.
-- Profile-specific workspace hash naming is documented.
+- The workspace dashboard, test explorer, Compose controls, build output
+  window, and project-level status summaries are documented.
 
-## 15. Critical Bugs and Risks
+## 15. Current Bugs and Risks
 
-This table combines original risks with follow-up status; historical
-verification gaps remain open unless explicitly noted.
+This list reflects the source review on 2026-12-09. Runtime observations from
+earlier local logs are identified as such and were not reproduced during this
+source-only pass.
 
 | Priority | Bug/Risk | Evidence | Impact |
 | --- | --- | --- | --- |
-| P0 | Core Java/DAP/test workflows still lack current end-to-end verification | Original audit had no live runtime test; follow-up only loaded modules and registered commands headlessly | Environment-specific failures may still block Java IDE use |
+| P1 | Updated Spring DAP console behavior is not end-to-end verified | `internalConsole` override exists; no fresh Spring debug session was run in this review | Workaround for terminal launch timeouts needs runtime confirmation |
+| P2 | Previous local JDTLS log reported duplicate ASM extension bundle | Earlier log showed duplicate `org.objectweb.asm` 9.10.1 while loading `java-test`; not reproduced during this source review | Investigate if the warning persists; JUnit extension behavior may be affected |
+| P1 | Java/JUnit/DAP workflows are not all verified in a real project | Source/configuration exists; previous smoke tests cover only selected paths | Runtime-specific failures may remain |
 | P2 | Non-compiler build failures are not normalized into structured results | `lua/config/java/build.lua` | Compiler source diagnostics are parsed; other failures remain output/exit status |
-| P1 | JDTLS has no explicit restart/recovery workflow | `ftplugin/java.lua` only calls `start_or_attach`; no stop/restart handler | Stale clients require manual recovery |
+| P1 | Automatic JDTLS crash recovery is not implemented | Manual `JavaJdtlsRestart` and `JavaJdtlsStatus` commands exist; no crash-recovery monitor | A crashed/stale client may require manual restart |
 | P1 | Spring stop is an interrupt/fallback race | `spring.lua` sends Ctrl-C and force-stops after 1.5 seconds | It may leave descendants or stale job state in shells/process managers |
 | P1 | Standalone Spring controller state is global and single-process | `lua/config/java/spring.lua` `spring_terminal` | The separate microservices registry can manage multiple services, but Spring controller remains single-app |
 | P1 | Formatting sources may compete | none-ls google-java-format plus JDTLS/AstroLSP format capabilities | Cursor/save formatting can be inconsistent |
@@ -375,38 +435,39 @@ verification gaps remain open unless explicitly noted.
 | P2 | Project root detection can choose monorepo `.git` or nearest marker | `.git` is a marker, and Maven/Gradle modules are not explicit | Maven/Gradle may run in an unintended module/root |
 | P2 | Code-action matching relies on action title text | `codegen.lua` title filters | Different JDTLS action titles can hide valid actions |
 | P2 | Reload does not prove project import succeeded | Maven/Gradle reload only runs `JdtUpdateConfig` | Users receive no reload completion or failure result |
-| P2 | Health monitoring and log management are basic | `lua/config/java/services.lua` | No health history, alert thresholds, log search, or structured log view |
-| P2 | Dashboard file is disabled | `lua/plugins/user.lua` starts with `if true then return {} end` | A microservices controller exists, but no unified IDE dashboard |
+| P2 | Managed-service history/log workflow is basic | `lua/config/java/services.lua` | Health history is in-memory; logs are plain text without rotation or structured filtering |
+| P2 | Snacks startup-dashboard override is disabled | `lua/plugins/user.lua` starts with `if true then return {} end`; `JavaDashboard` is separate and active | The custom startup logo/header is not loaded |
 | P2 | Neo-tree creation mapping may operate on stale or renamed nodes | Uses `state.tree:get_node()` and node.path | Destination behavior needs runtime verification |
 | P3 | No Unicode identifier support | Lua identifier validation uses ASCII patterns | Valid Java identifiers outside the simple ASCII set may be rejected |
 
-## 16. Missing Features
+## 16. Current Remaining Gaps and Verification
 
-The following list is the original pre-implementation gap inventory. Several
-items have since been partially implemented; the current status is summarized
-in the post-audit update below.
+| Status | Item | Current state |
+| --- | --- | --- |
+| MISSING | Automatic JDTLS crash recovery | Manual restart/status commands exist; no recovery monitor |
+| MISSING | Per-project JDK/toolchain selection | JDTLS defaults to the configured JavaSE-25 runtime |
+| MISSING | Live service discovery | Eureka/Consul/Kubernetes fields are metadata only |
+| MISSING | Source-derived service communication graph | Only manifest-declared edges are displayed |
+| MISSING | Standalone Spring restart/HTTP health controls | Separate microservices controller has per-service lifecycle and health |
+| MISSING | Coordinated multi-service debugging | Remote attach supports one configured service/session at a time |
+| MISSING | Service fixtures for workspace tests | Tests run sequentially but do not start/stop dependencies |
+| MISSING | General Docker/container/image management | Current integration is Compose-focused |
+| PARTIAL | Service discovery/project scanning | Manifest support and immediate-child Spring project heuristic; no recursive scan |
+| PARTIAL | Build/module support | Maven/Gradle goals work at selected root; no parsed Gradle task index or rich module selector |
+| PARTIAL | Health and logs | Health history is in-memory; logs are plain text without rotation/structured filters |
+| PARTIAL | Test integration | XML report explorer exists; live JDTLS discovery/watch and native test-debug remain limited |
+| PARTIAL | Infrastructure/service UI | Refreshable snapshots and Compose status; not a unified live workspace view |
+| NOT VERIFIED | Spring DAP `internalConsole` path | Configured and focused-checked, but no fresh end-to-end Spring debug session |
+| NOT VERIFIED | JDTLS Java test bundle behavior | Previous local logs reported duplicate ASM; warning was not reproduced during this source pass |
+| NOT VERIFIED | Full managed-service/Compose runtime | Source paths exist; real project services/containers were not started for this review |
+| MISSING | LazyVim/standalone-Neovim adapters | Configuration remains AstroNvim-specific |
 
-Major missing features include:
+## 17. Original Architecture Improvement Recommendations (Historical)
 
-- automatic JDTLS crash recovery and client health monitoring,
-- automatic JDK/project runtime selection,
-- explicit error notification when a build wrapper and system command are both unavailable,
-- structured build/test result parsing,
-- Gradle task discovery and Maven/Gradle multi-module UX,
-- logger generation,
-- confirmed process lifecycle callbacks and continuous health polling,
-- Spring application health checks/log capture,
-- independent multi-service process management,
-- service dependency ordering and dependency graph,
-- Docker image/container management beyond Compose commands,
-- database, Redis, Kafka, and RabbitMQ awareness,
-- service status dashboard,
-- API gateway/distributed debugging awareness,
-- test result UI,
-- adapters for standalone Neovim and LazyVim,
-- an integrated project dashboard.
-
-## 17. Architecture Improvement Recommendations
+These recommendations were drafted against the original audit baseline and
+are retained for context. Several have since been implemented or partially
+implemented; use the current gaps in Section 16 and the next actions in
+Section 19 as the current follow-up list.
 
 1. Centralize project detection and build-system identity in `lua/config/java/utils.lua`.
    - Add a project descriptor containing root, build tool, wrapper, modules, Java target, and source roots.
@@ -437,7 +498,7 @@ Major missing features include:
 
 No full rewrite is recommended. Existing modules can be extended and composited around a shared project/process model.
 
-## 18. Prioritized Implementation Roadmap
+## 18. Original Prioritized Implementation Roadmap (Historical)
 
 This roadmap was written against the original audit. Service process controls,
 test report/status commands, and Docker Compose actions from Phases 3–5 have
@@ -648,20 +709,22 @@ test explorer is not live JDTLS discovery.
 
 | Feature | Current status | Evidence | Remaining limitation |
 | --- | --- | --- | --- |
-| JDTLS status and restart | PARTIALLY IMPLEMENTED | `lua/config/java/jdtls.lua`, `JavaJdtlsStatus`, `JavaJdtlsRestart` | Requires runtime verification against nvim-jdtls; restart reattaches the existing Java buffers only |
-| Maven/Gradle build execution | PARTIALLY IMPLEMENTED | `lua/config/java/build.lua`, Maven/Gradle/test modules | Common Java compiler diagnostics populate quickfix; other plugin/dependency errors remain in captured output |
-| Per-service start/stop/restart and terminal/log controls | PARTIALLY IMPLEMENTED | `lua/config/java/services.lua`, `lua/config/java/commands.lua` | Dependency ordering exists; process termination uses interrupt then force-stop; no runtime app test in this update |
-| Dependency-aware startup/shutdown | PARTIALLY IMPLEMENTED | `topological_order()`, external dependency probes, `M.start()`, `M.stop_all()` in `services.lua` | External checks support TCP endpoints or HTTP URLs; no provider-backed infrastructure lifecycle |
-| Spring profile/environment/JVM options | PARTIALLY IMPLEMENTED | Service manifest fields and start command in `services.lua` | Manifest is not a secrets store; profile changes restart the process; shell/runtime behavior needs project testing |
-| Health checks and history | PARTIALLY IMPLEMENTED | `probe_health()`, `healthFailureThreshold`, `M.status_snapshot()` in `services.lua` | History is in-memory; URL health checks need curl; port checks are Linux `/proc` based and best-effort |
-| Maven/Gradle test explorer | PARTIALLY IMPLEMENTED | `JavaTestExplorer`, XML report parser and targeted selectors in `tests.lua` | Reads generated XML; no live discovery, test watch mode, or IDE-native per-test debug |
-| Multi-service test execution | PARTIALLY IMPLEMENTED | `JavaMicroservicesTestAll`, sequential runner in `tests.lua` | Sequential build goals only; no service startup/teardown fixture orchestration |
-| JDTLS/DAP status | PARTIALLY IMPLEMENTED | `tests.lua` `M.status()` | Reports current attached client/session only; does not configure or prove a working launch |
-| Remote microservice debug attach | PARTIALLY IMPLEMENTED | `JavaMicroservicesDebug`, manifest `debugHost`/`debugPort` | Requires user-configured JDWP on each service; one active DAP session; no coordinated multi-session debugging |
-| Workspace dashboard and graph | PARTIALLY IMPLEMENTED | `lua/config/java/dashboard.lua`, service manifest metadata | Declared edges only; no source-code call analysis or live registry discovery |
-| Docker Compose status | PARTIALLY IMPLEMENTED | `infrastructure.lua` `status_snapshot()` and dashboard | Runtime JSON format is CLI-version dependent; Compose file detection remains heuristic |
-| Logger generation | PARTIALLY IMPLEMENTED | `JavaGenerateLogger`, `lua/config/java/codegen.lua` | JDTLS action is context-dependent and not independently verified |
-| Audit documentation | FULLY IMPLEMENTED | This post-audit update and README sections | The post-update score is provisional pending end-to-end testing |
+| JDTLS status and restart | PARTIAL | `lua/config/java/jdtls.lua`, `JavaJdtlsStatus`, `JavaJdtlsRestart`, project dashboard | Root-scoped dashboard status and DAP override propagation pass focused checks; live restart remains unverified |
+| Maven/Gradle build execution | PARTIAL | `lua/config/java/build.lua`, Maven/Gradle/test modules | Common Java compiler diagnostics populate quickfix; other plugin/dependency errors remain in captured output |
+| Per-service start/stop/restart and terminal/log controls | PARTIAL | `lua/config/java/services.lua`, `lua/config/java/commands.lua` | Dependency ordering exists; process termination uses interrupt then force-stop; no runtime app test in this update |
+| Dependency-aware startup/shutdown | PARTIAL | `topological_order()`, external dependency probes, `M.start()`, `M.stop_all()` in `services.lua` | External checks support TCP endpoints or HTTP URLs; no provider-backed infrastructure lifecycle |
+| Spring profile/environment/JVM options | PARTIAL | Service manifest fields and start command in `services.lua` | Manifest is not a secrets store; profile changes restart the process; shell/runtime behavior needs project testing |
+| Health checks and history | PARTIAL | `probe_health()`, `healthFailureThreshold`, `M.status_snapshot()` in `services.lua` | History is in-memory; URL health checks need curl; port checks are Linux `/proc` based and best-effort |
+| Maven/Gradle test explorer | PARTIAL | `JavaTestExplorer`, XML report parser and targeted selectors in `tests.lua` | Reads generated XML; no live discovery, test watch mode, or IDE-native per-test debug |
+| Multi-service test execution | PARTIAL | `JavaMicroservicesTestAll`, sequential runner in `tests.lua` | Sequential build goals only; no service startup/teardown fixture orchestration |
+| JDTLS/DAP status | PARTIAL | `tests.lua` `M.status()`, `dashboard.lua` | Test status checks the current buffer; workspace dashboard matches JDTLS by project root; neither proves a successful launch |
+| Spring Java DAP launch | PARTIAL | `jdtls.lua` DAP config override and `spring.lua` | Uses `internalConsole` after logged terminal timeouts; the changed path needs an end-to-end rerun |
+| Spring terminal shortcut | IMPLEMENTED | `spring.lua` source/terminal buffer mappings | Mock-checked hide/show and exit cleanup; live application behavior remains environment-dependent |
+| JDTLS extension bundle load | NOT VERIFIED (previous warning) | `jdtls.lua` bundle discovery and Mason `java-test` package | Earlier local log reported duplicate ASM 9.10.1; not freshly reproduced |
+| Remote microservice debug attach | PARTIAL | `JavaMicroservicesDebug`, manifest `debugHost`/`debugPort` | Requires user-configured JDWP on each service; one active DAP session; no coordinated multi-session debugging |
+| Workspace dashboard and graph | PARTIAL | `lua/config/java/dashboard.lua`, service manifest metadata | Declared edges only; no source-code call analysis or live registry discovery |
+| Docker Compose status | PARTIAL | `infrastructure.lua` `status_snapshot()` and dashboard | Runtime JSON format is CLI-version dependent; Compose file detection remains heuristic |
+| Logger generation | PARTIAL | `JavaGenerateLogger`, `lua/config/java/codegen.lua` | JDTLS action is context-dependent and not independently verified |
 
 ## 19. Overall Project Assessment
 
@@ -669,7 +732,9 @@ test explorer is not live JDTLS discovery.
 
 The first score below is the original pre-implementation baseline. The
 follow-up estimate is a provisional evidence-based adjustment for the added
-code; it does not award full credit for unverified runtime behavior.
+code; it does not award full credit for unverified runtime behavior. The score
+was not recalculated during the 2026-12-09 comparison and should not be read as
+a current quantitative score.
 
 Area | Weight | Evidence-adjusted score
 | --- | ---: | ---: |
@@ -718,15 +783,15 @@ Documentation-only features receive no full credit.
 
 ## Terminal Summary
 
-- **Original pre-implementation baseline: 47/100**
-- **Follow-up estimated score: 71/100 (provisional; implementation coverage, not runtime readiness)**
-- **Microservices readiness: 12/20 (partial; dependency gates, external checks, port guard, and health alerts are implemented)**
-- **New workflow statuses:** test explorer and workspace runs — PARTIALLY IMPLEMENTED; dashboard/Compose status — PARTIALLY IMPLEMENTED; remote service attach — PARTIALLY IMPLEMENTED.
+- **Original pre-implementation baseline (2026-12-08): 47/100**
+- **Previous follow-up estimate: 71/100 (provisional; not recalculated in the 2026-12-09 review)**
+- **Previous microservices estimate: 12/20 (partial; not independently re-scored in the 2026-12-09 comparison)**
+- **Current workflow statuses:** test explorer/workspace runs, dashboard/Compose status, and remote service attach — PARTIAL.
 
 ### Next actions
 
-1. Verify JDTLS restart/re-attachment and Java runtime status against a real project.
-2. Verify JUnit, DAP, Spring run/debug, service lifecycle, and Compose commands end to end.
-3. Verify compiler diagnostics and captured output against representative real Maven and Gradle projects.
-4. Add live Eureka/Consul discovery, source-derived service-call analysis, and multi-session distributed debugging.
-5. Add service fixture startup/teardown to workspace tests and persistent health-history storage.
+1. Investigate the duplicate ASM bundle reported during JDTLS extension loading.
+2. Verify the `internalConsole` Spring DAP launch and JDTLS restart against a real project.
+3. Verify JUnit test integration, managed-service lifecycle, and Compose commands end to end.
+4. Verify compiler diagnostics and captured output against representative Maven and Gradle projects.
+5. Consider live Eureka/Consul discovery, source-derived service-call analysis, multi-session debugging, service test fixtures, and persistent health history.
